@@ -7,7 +7,7 @@
  * Basic withTrace and getTraceContext tests live in tracing.test.ts.
  */
 
-import { trace, propagation } from '@opentelemetry/api';
+import { context as otelContext, trace, propagation } from '@opentelemetry/api';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { _resetHealthForTests, getHealthSnapshot } from '../src/health.js';
 import { _resetTraceContext, getTraceContext, setTraceContext, withTrace } from '../src/tracing.js';
@@ -146,10 +146,9 @@ describe('withTrace — OTel propagation context wiring', () => {
     });
 
     // Spy on otelContext.with to verify it's called with the extracted context
-    const { context: otelCtxModule } =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      require('@opentelemetry/api') as typeof import('@opentelemetry/api');
-    const withSpy = vi.spyOn(otelCtxModule, 'with');
+    // The ESM import, not require(): @opentelemetry/api 1.10 ships separate CJS
+    // and ESM builds, each with its own ContextAPI singleton, and src/ uses ESM.
+    const withSpy = vi.spyOn(otelContext, 'with');
 
     const result = withTrace('test.verify-parent', () => 'done');
     expect(result).toBe('done');
@@ -190,10 +189,9 @@ describe('withTrace — OTel propagation context wiring', () => {
     // No bindPropagationContext — getActiveOtelContext() returns undefined
     // In this case, withTrace falls through to startActiveSpan without calling otelContext.with explicitly.
     // startActiveSpan itself internally calls otelContext.with, but the context should NOT carry our trace ID.
-    const { context: otelCtxModule } =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      require('@opentelemetry/api') as typeof import('@opentelemetry/api');
-    const withSpy = vi.spyOn(otelCtxModule, 'with');
+    // The ESM import, not require(): @opentelemetry/api 1.10 ships separate CJS
+    // and ESM builds, each with its own ContextAPI singleton, and src/ uses ESM.
+    const withSpy = vi.spyOn(otelContext, 'with');
 
     const result = withTrace('test.no-parent', () => 'ok');
     expect(result).toBe('ok');

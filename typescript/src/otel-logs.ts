@@ -24,11 +24,16 @@
  * Peer deps required:
  *   @opentelemetry/sdk-logs                  — LoggerProvider, BatchLogRecordProcessor
  *   @opentelemetry/exporter-logs-otlp-http   — OTLPLogExporter
- *   @opentelemetry/api-logs                  — logs global, SeverityNumber
+ *
+ * The logs API itself (the `logs` global, SeverityNumber) is part of
+ * @opentelemetry/api from 1.10 — a hard dependency of this package — so it is
+ * imported statically. The separate @opentelemetry/api-logs package it used to
+ * live in has no release compatible with the 3.x SDK.
  *
  * Mirrors Python provide.telemetry.logger.core OTLPLogExporter wiring.
  */
 
+import { logs } from '@opentelemetry/api';
 import { LogSeverity, parseLevel } from './levels.js';
 // Type-only import: erased at compile time, so it adds no runtime edge back to
 // logger.ts (which imports emitLogRecord from here).
@@ -44,7 +49,7 @@ import { dynImportOtel } from './otel-dynimport.js';
 import { wrapResilientExporter } from './resilient-exporter.js';
 import type { ShutdownableProvider } from './runtime.js';
 
-/** Pino level number → OTel SeverityNumber (from @opentelemetry/api-logs). */
+/** Pino level number → OTel SeverityNumber (from @opentelemetry/api). */
 // Keyed by canonical severity rank now that the record carries a name. The
 // OTLP severity_text for CRITICAL stays "FATAL": that is OpenTelemetry's own
 // name for severity number 21, and it is what the Rust port already sends.
@@ -98,12 +103,10 @@ export async function setupOtelLogProvider(cfg: TelemetryConfig): Promise<Shutdo
 
   const sdkLogs = await dynImportOtel('@opentelemetry/sdk-logs');
   const otlpLogs = await dynImportOtel('@opentelemetry/exporter-logs-otlp-http');
-  const apiLogs = await dynImportOtel('@opentelemetry/api-logs');
   const res = await dynImportOtel('@opentelemetry/resources');
 
   const { LoggerProvider, BatchLogRecordProcessor } = sdkLogs;
   const { OTLPLogExporter } = otlpLogs;
-  const { logs } = apiLogs;
 
   const logsEndpoint =
     normalizeEndpoint(cfg.otlpLogsEndpoint) ?? appendSignalPath(endpoint, '/v1/logs');

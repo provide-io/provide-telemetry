@@ -241,9 +241,9 @@ async function caseHostProviderAdoption(): Promise<Record<string, unknown>> {
   const { createRequire } = await import('node:module');
   const facadeRequire = createRequire(new URL('../../typescript/package.json', import.meta.url));
   const api = facadeRequire('@opentelemetry/api') as typeof import('@opentelemetry/api');
-  const sdk = facadeRequire('@opentelemetry/sdk-trace-base') as typeof import('@opentelemetry/sdk-trace-base');
+  const sdk = facadeRequire('@opentelemetry/sdk-trace') as typeof import('@opentelemetry/sdk-trace');
 
-  api.trace.setGlobalTracerProvider(new sdk.BasicTracerProvider() as never);
+  api.trace.setGlobalTracerProvider(new sdk.TracerProvider() as never);
 
   const before = getRuntimeStatus();
 

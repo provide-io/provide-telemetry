@@ -31,7 +31,7 @@ type MaybeLifecycleProvider = { forceFlush?: unknown; shutdown?: unknown };
  * True when `provider` is a live SDK provider rather than an API no-op.
  *
  * Duck-typed on the forceFlush()/shutdown() pair that every SDK provider
- * implements — BasicTracerProvider, NodeTracerProvider, WebTracerProvider,
+ * implements — TracerProvider (sdk-trace), NodeTracerProvider, WebTracerProvider,
  * MeterProvider, and whatever a host NodeSDK installs — and that the API's
  * no-op providers (and an undelegated ProxyTracerProvider) do not.
  *

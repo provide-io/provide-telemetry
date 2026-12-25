@@ -24,10 +24,14 @@ vi.mock('@opentelemetry/sdk-logs', () => ({
 vi.mock('@opentelemetry/exporter-logs-otlp-http', () => ({
   OTLPLogExporter: vi.fn(),
 }));
-vi.mock('@opentelemetry/api-logs', () => ({
+// The logs API is part of @opentelemetry/api (>= 1.10); only its `logs` global
+// is stubbed, the rest of the API stays real.
+vi.mock('@opentelemetry/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@opentelemetry/api')>()),
   logs: {
     setGlobalLoggerProvider: vi.fn(),
     getLogger: vi.fn(),
+    disable: vi.fn(),
   },
 }));
 
@@ -40,12 +44,12 @@ interface EmittedRecord {
  * Re-evaluate otel-logs.ts, then push one record per canonical level through it.
  *
  * The mocked peer deps are re-instantiated by resetModules too, so the logger
- * stub has to be installed on the freshly imported @opentelemetry/api-logs
+ * stub has to be installed on the freshly imported @opentelemetry/api
  * rather than on the copy this file imported at load time.
  */
 async function severitiesFor(levels: string[]): Promise<EmittedRecord[]> {
   vi.resetModules();
-  const apiLogs = await import('@opentelemetry/api-logs');
+  const apiLogs = await import('@opentelemetry/api');
   const emitted: EmittedRecord[] = [];
   vi.mocked(apiLogs.logs.getLogger).mockReturnValue({
     emit: (record: EmittedRecord) => {

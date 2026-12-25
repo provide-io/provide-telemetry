@@ -4,8 +4,8 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@opentelemetry/sdk-trace-base', () => ({
-  BasicTracerProvider: vi.fn(),
+vi.mock('@opentelemetry/sdk-trace', () => ({
+  TracerProvider: vi.fn(),
   BatchSpanProcessor: vi.fn(),
   ParentBasedSampler: vi.fn(),
   TraceIdRatioBasedSampler: vi.fn(),
@@ -39,26 +39,30 @@ vi.mock('@opentelemetry/sdk-logs', () => ({
 vi.mock('@opentelemetry/exporter-logs-otlp-http', () => ({
   OTLPLogExporter: vi.fn(),
 }));
-vi.mock('@opentelemetry/api-logs', () => ({
+// The logs API is part of @opentelemetry/api (>= 1.10); only its `logs` global
+// is stubbed, the rest of the API stays real.
+vi.mock('@opentelemetry/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@opentelemetry/api')>()),
   logs: {
     setGlobalLoggerProvider: vi.fn(),
     getLogger: vi.fn(),
+    disable: vi.fn(),
   },
 }));
 
 import {
   AlwaysOffSampler,
-  BasicTracerProvider,
+  TracerProvider,
   BatchSpanProcessor,
   ParentBasedSampler,
   TraceIdRatioBasedSampler,
-} from '@opentelemetry/sdk-trace-base';
+} from '@opentelemetry/sdk-trace';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
 import { LoggerProvider, BatchLogRecordProcessor } from '@opentelemetry/sdk-logs';
 import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-http';
 import { MeterProvider, PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
-import { logs } from '@opentelemetry/api-logs';
+import { logs } from '@opentelemetry/api';
 import { _resetConfig, getConfig, setupTelemetry } from '../../src/config.js';
 import {
   _areProvidersRegistered,
@@ -89,7 +93,7 @@ describe('registerOtelProviders registration paths', () => {
     _resetRuntimeForTests();
     _resetOtelLogProviderForTests();
     vi.clearAllMocks();
-    vi.mocked(BasicTracerProvider).mockImplementation(function () {
+    vi.mocked(TracerProvider).mockImplementation(function () {
       return makeTracerStub();
     } as never);
     vi.mocked(BatchSpanProcessor).mockImplementation(function () {

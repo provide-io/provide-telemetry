@@ -17,8 +17,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { context, metrics, trace } from '@opentelemetry/api';
 
-vi.mock('@opentelemetry/sdk-trace-base', () => ({
-  BasicTracerProvider: vi.fn(),
+vi.mock('@opentelemetry/sdk-trace', () => ({
+  TracerProvider: vi.fn(),
   BatchSpanProcessor: vi.fn(),
   ParentBasedSampler: vi.fn(),
   TraceIdRatioBasedSampler: vi.fn(),
@@ -52,27 +52,31 @@ vi.mock('@opentelemetry/sdk-logs', () => ({
 vi.mock('@opentelemetry/exporter-logs-otlp-http', () => ({
   OTLPLogExporter: vi.fn(),
 }));
-vi.mock('@opentelemetry/api-logs', () => ({
+// The logs API is part of @opentelemetry/api (>= 1.10); only its `logs` global
+// is stubbed, the rest of the API stays real.
+vi.mock('@opentelemetry/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@opentelemetry/api')>()),
   logs: {
     setGlobalLoggerProvider: vi.fn(),
     getLogger: vi.fn(),
+    disable: vi.fn(),
   },
 }));
 
 import {
   AlwaysOffSampler,
-  BasicTracerProvider,
+  TracerProvider,
   BatchSpanProcessor,
   ParentBasedSampler,
   TraceIdRatioBasedSampler,
-} from '@opentelemetry/sdk-trace-base';
+} from '@opentelemetry/sdk-trace';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import { MeterProvider, PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
 import { LoggerProvider, BatchLogRecordProcessor } from '@opentelemetry/sdk-logs';
 import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-http';
-import { logs } from '@opentelemetry/api-logs';
+import { logs } from '@opentelemetry/api';
 import { _resetConfig, getConfig, setupTelemetry } from '../../src/config.js';
 import {
   _areProvidersRegistered,
@@ -105,7 +109,7 @@ describe('registerOtelProviders', () => {
     _resetOtelLogProviderForTests();
     vi.clearAllMocks();
     // vitest 4.x: use mockImplementation (not mockReturnValue) for class constructors.
-    vi.mocked(BasicTracerProvider).mockImplementation(function () {
+    vi.mocked(TracerProvider).mockImplementation(function () {
       return makeTracerStub();
     } as never);
     vi.mocked(BatchSpanProcessor).mockImplementation(function () {
@@ -449,9 +453,11 @@ describe('registerOtelProviders', () => {
     // Exporter is wrapped in a resilient-export proxy so every export() call
     // applies retry/timeout/circuit-breaker policy. Verify the underlying
     // fields are preserved via objectContaining rather than strict equality.
-    expect(vi.mocked(BatchSpanProcessor)).toHaveBeenCalledWith(
-      expect.objectContaining({ fake: 'exporter' }),
-    );
+    // sdk-trace 3.x takes an options object; a positional exporter would be
+    // dropped in silence, so the shape is pinned exactly.
+    expect(vi.mocked(BatchSpanProcessor)).toHaveBeenCalledWith({
+      exporter: expect.objectContaining({ fake: 'exporter' }),
+    });
   });
 
   it('wires PeriodicExportingMetricReader with the metrics exporter', async () => {

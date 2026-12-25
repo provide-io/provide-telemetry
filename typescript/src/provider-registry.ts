@@ -27,9 +27,11 @@ let _registeredProviders: ShutdownableProvider[] = [];
 let _providerSignals: SignalName[] = [];
 // Logs is the one signal whose provider state is bookkept at install time:
 // traces and metrics are probed against the OTel globals instead (see
-// getRuntimeStatus), so a host application's own SDK counts as installed. The
-// logs API lives in the optional @opentelemetry/api-logs peer, which cannot be
-// imported synchronously here, so there is nothing to probe against.
+// getRuntimeStatus), so a host application's own SDK counts as installed.
+// Logs status stays "what this library installed": the logs API only joined
+// @opentelemetry/api in 1.10 (it used to be the optional api-logs peer, which
+// could not be imported synchronously here), and its ProxyLoggerProvider keeps
+// its delegate private, so there is no public probe as there is for traces.
 // Stryker disable next-line BooleanLiteral: initial value overwritten by _resetRuntimeForTests() in every test beforeEach — equivalent mutant
 let _logsProviderInstalled = false;
 

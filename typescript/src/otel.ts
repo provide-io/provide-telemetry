@@ -22,7 +22,7 @@
  *
  * All imports are dynamic so this module adds zero bundle overhead when OTEL is unused.
  * Peer deps required:
- *   @opentelemetry/sdk-trace-base   — BasicTracerProvider, span processors/exporters
+ *   @opentelemetry/sdk-trace        — TracerProvider, span processors/exporters
  *   @opentelemetry/sdk-metrics      — MeterProvider, metric readers
  *   @opentelemetry/resources        — resourceFromAttributes
  *   @opentelemetry/exporter-trace-otlp-http   — OTLPTraceExporter
@@ -151,18 +151,18 @@ async function registerProviders(cfg: TelemetryConfig): Promise<void> {
   // ── Tracing ──────────────────────────────────────────────────────────────────
   if (cfg.tracingEnabled) {
     try {
-      const traceBase = await dynImportOtel('@opentelemetry/sdk-trace-base');
+      const sdkTrace = await dynImportOtel('@opentelemetry/sdk-trace');
       const otlpTrace = await dynImportOtel('@opentelemetry/exporter-trace-otlp-http');
       const res = await dynImportOtel('@opentelemetry/resources');
       const { trace } = await import('@opentelemetry/api');
 
       const {
-        BasicTracerProvider,
+        TracerProvider,
         BatchSpanProcessor,
         ParentBasedSampler,
         TraceIdRatioBasedSampler,
         AlwaysOffSampler,
-      } = traceBase;
+      } = sdkTrace;
       const { OTLPTraceExporter } = otlpTrace;
 
       if (tracesEndpoint && (await tlsReady('traces'))) {
@@ -184,9 +184,12 @@ async function registerProviders(cfg: TelemetryConfig): Promise<void> {
         const rootSampler = rate <= 0 ? new AlwaysOffSampler() : new TraceIdRatioBasedSampler(rate);
         const sampler = new ParentBasedSampler({ root: rootSampler });
 
-        const provider = new BasicTracerProvider({
+        const provider = new TracerProvider({
           resource: buildOtelResource(res, cfg),
-          spanProcessors: [new BatchSpanProcessor(traceExporter)],
+          // Options object, not a positional exporter: @opentelemetry/sdk-trace
+          // 3.x takes `{ exporter }` here, as sdk-logs does. A positional
+          // exporter leaves `options.exporter` undefined and no span is exported.
+          spanProcessors: [new BatchSpanProcessor({ exporter: traceExporter })],
           sampler,
         });
         trace.setGlobalTracerProvider(provider);
