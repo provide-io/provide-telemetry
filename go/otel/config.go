@@ -161,7 +161,17 @@ func _buildDefaultTracerProvider(cfg *telemetry.TelemetryConfig) (*sdktrace.Trac
 	if err != nil {
 		return nil, err
 	}
-	opts := []otlptracehttp.Option{otlptracehttp.WithEndpointURL(traceURL), otlptracehttp.WithHeaders(cfg.Tracing.OTLPHeaders)}
+	opts := []otlptracehttp.Option{
+		otlptracehttp.WithEndpointURL(traceURL),
+		otlptracehttp.WithHeaders(cfg.Tracing.OTLPHeaders),
+		// Since OTel Go v1.48 this exporter also retries transient network
+		// failures (connection refused, reset, EOF) until its deadline. Left
+		// on, an unreachable collector turns each attempt into a full-length
+		// timeout that blocks flush and trips the circuit breaker. For all
+		// three signals, retries belong to RunWithResilience
+		// (PROVIDE_EXPORTER_*_RETRIES); the exporter's own would stack on them.
+		otlptracehttp.WithRetry(otlptracehttp.RetryConfig{Enabled: false}),
+	}
 	if tlsConfig != nil {
 		opts = append(opts, otlptracehttp.WithTLSClientConfig(tlsConfig))
 	}
@@ -227,7 +237,11 @@ func _newOTLPMetricsReader(cfg *telemetry.TelemetryConfig) (sdkmetric.Reader, er
 	if err != nil {
 		return nil, err
 	}
-	opts := []otlpmetrichttp.Option{otlpmetrichttp.WithEndpointURL(metricsURL), otlpmetrichttp.WithHeaders(cfg.Metrics.OTLPHeaders)}
+	opts := []otlpmetrichttp.Option{
+		otlpmetrichttp.WithEndpointURL(metricsURL),
+		otlpmetrichttp.WithHeaders(cfg.Metrics.OTLPHeaders),
+		otlpmetrichttp.WithRetry(otlpmetrichttp.RetryConfig{Enabled: false}),
+	}
 	if tlsConfig != nil {
 		opts = append(opts, otlpmetrichttp.WithTLSClientConfig(tlsConfig))
 	}
@@ -247,7 +261,11 @@ func _buildLoggerProvider(cfg *telemetry.TelemetryConfig) (*sdklog.LoggerProvide
 	if err != nil {
 		return nil, err
 	}
-	opts := []otlploghttp.Option{otlploghttp.WithEndpointURL(logsURL), otlploghttp.WithHeaders(cfg.Logging.OTLPHeaders)}
+	opts := []otlploghttp.Option{
+		otlploghttp.WithEndpointURL(logsURL),
+		otlploghttp.WithHeaders(cfg.Logging.OTLPHeaders),
+		otlploghttp.WithRetry(otlploghttp.RetryConfig{Enabled: false}),
+	}
 	if tlsConfig != nil {
 		opts = append(opts, otlploghttp.WithTLSClientConfig(tlsConfig))
 	}

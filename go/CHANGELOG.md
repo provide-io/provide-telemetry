@@ -7,6 +7,29 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **`go/otel` moves to OpenTelemetry Go v1.48.0** (`otlploghttp` v0.24.0,
+  `exporters/prometheus` v0.70.0, `contrib/bridges/otelslog` v0.21.1), with
+  `prometheus/client_golang` v1.25.0 and `golang.org/x/crypto` v0.62.0. The
+  `go` directive stays at 1.26.0. The text exposition is byte-for-byte what it
+  was; a scrape response now also carries `Vary: Accept` and
+  `Vary: Accept-Encoding`, and a scraper that negotiates the protobuf format
+  sees a created timestamp on counters and histograms.
+
+- **The OTLP exporters' own retries are switched off, for all three signals.**
+  From v1.48 the trace exporter
+  retries connection-refused, reset and EOF failures inside a single export
+  call until the export deadline. Against an unreachable collector that turned
+  every attempt into a ten-second timeout: `FlushTelemetry` blocked until its
+  drain deadline and returned `context deadline exceeded`, the failure reached
+  the health counters late, and it counted towards the circuit breaker as a
+  timeout. An unreachable collector is one fast failed attempt again. A
+  retryable status (429, 502, 503, 504) is now one attempt too, where the
+  exporter used to retry it internally until the timeout. To retry, set
+  `PROVIDE_EXPORTER_LOGS_RETRIES`, `PROVIDE_EXPORTER_TRACES_RETRIES` or
+  `PROVIDE_EXPORTER_METRICS_RETRIES`. The Rust SDK already worked this way.
+
 ## [0.10.0] — 2026-09-03
 
 ### Added

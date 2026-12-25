@@ -197,14 +197,14 @@ func TestOTLPTLS_ExporterGetsTheConfig(t *testing.T) {
 	cfg := telemetry.DefaultTelemetryConfig()
 	cfg.Metrics.OTLPEndpoint = "https://127.0.0.1:1"
 	reader, err := _newOTLPMetricsReader(cfg)
-	if err != nil || got != 3 {
-		t.Fatalf("reader %v err %v, %d options (want endpoint, headers, TLS)", reader, err, got)
+	if err != nil || got != 4 {
+		t.Fatalf("reader %v err %v, %d options (want endpoint, headers, retry off, TLS)", reader, err, got)
 	}
 	_ = reader.Shutdown(context.Background())
 	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE", "")
 	reader, _ = _newOTLPMetricsReader(cfg)
-	if got != 2 {
-		t.Fatalf("%d options without TLS, want 2", got)
+	if got != 3 {
+		t.Fatalf("%d options without TLS, want 3", got)
 	}
 	_ = reader.Shutdown(context.Background())
 }
@@ -283,12 +283,14 @@ func TestOTLPTLS_TraceAndLogExportersGetTheConfig(t *testing.T) {
 	cfg.Tracing.OTLPEndpoint = "https://127.0.0.1:1"
 	cfg.Logging.OTLPEndpoint = "https://127.0.0.1:1"
 	tp, err := _buildDefaultTracerProvider(cfg)
-	if err != nil || traceOpts != 3 {
+	// Endpoint, headers and the retry switch-off are always passed; the TLS
+	// option is the fourth.
+	if err != nil || traceOpts != 4 {
 		t.Fatalf("traces: %v, %d options", err, traceOpts)
 	}
 	_ = tp.Shutdown(context.Background())
 	lp, err := _buildLoggerProvider(cfg)
-	if err != nil || logOpts != 3 {
+	if err != nil || logOpts != 4 {
 		t.Fatalf("logs: %v, %d options", err, logOpts)
 	}
 	_ = lp.Shutdown(context.Background())
