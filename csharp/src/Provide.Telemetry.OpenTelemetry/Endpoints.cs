@@ -136,12 +136,22 @@ internal static class Endpoints
     /// Deduplicated case-insensitively because <c>OtlpExportClient</c> throws
     /// <see cref="ArgumentException"/> on a repeated header name, which would
     /// turn a duplicated key in the caller's config into a setup failure.
+    /// <para>
+    /// Values are percent-encoded because the exporter splits this string on
+    /// commas and then percent-decodes each value (OpenTelemetry 1.21 and
+    /// later; earlier versions decoded before splitting, which no encoding
+    /// could survive). Unencoded, a value containing a comma was cut at it and
+    /// the remainder read as another header, and a literal <c>%41</c> was
+    /// sent as <c>A</c>. Encoding makes the decode an exact round trip, so the
+    /// value on the wire is the value in the config — as it is in the SDKs
+    /// that pass their exporter a map.
+    /// </para>
     /// </remarks>
     internal static string FormatHeaders(IReadOnlyDictionary<string, string> headers)
     {
         if (headers.Count == 0) return "";
         var deduplicated = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (key, value) in headers) deduplicated[key] = value;
-        return string.Join(",", deduplicated.Select(kv => $"{kv.Key}={kv.Value}"));
+        return string.Join(",", deduplicated.Select(kv => $"{kv.Key}={Uri.EscapeDataString(kv.Value)}"));
     }
 }

@@ -48,4 +48,15 @@ public class EndpointShapeTests
 
         Assert.Equal("Alpha=2,beta=3", formatted);
     }
+
+    [Fact]
+    public void HeaderValuesArePercentEncodedSoTheExporterDecodesThemBackExactly()
+    {
+        var formatted = Endpoints.FormatHeaders(new Dictionary<string, string>
+        {
+            ["authorization"] = "Basic a,b=%41",
+        });
+
+        Assert.Equal("authorization=Basic%20a%2Cb%3D%2541", formatted);
+    }
 }
