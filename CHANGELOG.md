@@ -12,8 +12,8 @@ NuGet `Provide.Telemetry` — share a version number.
 
 ### Breaking
 
-The public API of all five packages is unchanged. What changed is which
-OpenTelemetry releases they work with.
+No existing public API changed in any of the five packages. What changed is
+which OpenTelemetry releases they work with.
 
 - **Python: the `otel` extra needs OpenTelemetry 1.46 or newer** (it was 1.27).
   1.46 declared the logs signal stable: its modules lost their leading
@@ -27,6 +27,18 @@ OpenTelemetry releases they work with.
   drop `@opentelemetry/api-logs`: the logs API is part of `@opentelemetry/api`.
   A host that still registers its logger provider through `api-logs` no longer
   shares the logs global with this library.
+
+### Added
+
+- **Go: `LogDepth` names the caller of a logging adapter.** With
+  `PROVIDE_LOG_INCLUDE_CALLER` on, a record's `filename` and `lineno` come from
+  the slog record's program counter. A host that bridges another logging API
+  onto slog logs from inside its adapter, so every bridged record named the
+  adapter's own line. `LogDepth(ctx, logger, level, depth, msg, args...)` sets
+  the program counter `depth` frames above its caller, so the adapter can name
+  whoever called it. `slog.NewLogLogger` already does this for the standard
+  library's `log`. `callsite_fields.record_fields.adapters` in
+  `spec/telemetry-api.yaml` describes how each SDK finds an adapter's caller.
 
 ### Changed
 
