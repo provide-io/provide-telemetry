@@ -133,23 +133,29 @@ def load_metric_reader_base() -> type | None:
 
 def load_otel_logs_components() -> tuple[Any, Any, Any, Any, Any] | None:
     try:
-        logs_api_mod = _import_module("opentelemetry._logs")
-        sdk_logs_mod = _import_module("opentelemetry.sdk._logs")
-        sdk_logs_export_mod = _import_module("opentelemetry.sdk._logs.export")
+        logs_api_mod = _import_module("opentelemetry.logs")
+        sdk_logs_mod = _import_module("opentelemetry.sdk.logs")
+        sdk_logs_export_mod = _import_module("opentelemetry.sdk.logs.export")
         sdk_resources_mod = _import_module("opentelemetry.sdk.resources")
-        otlp_logs_mod = _import_module("opentelemetry.exporter.otlp.proto.http._log_exporter")
-        return (
-            logs_api_mod,
-            sdk_logs_mod,
-            sdk_logs_export_mod,
-            sdk_resources_mod.Resource,
-            otlp_logs_mod.OTLPLogExporter,
-        )
+        otlp_logs_mod = _import_module("opentelemetry.exporter.otlp.proto.http.log_exporter")
     except ImportError:
         _logger.debug(
             "otel.logs.sdk_unavailable"
         )  # pragma: no mutate — debug log string is non-semantic; fallback path exercised by otel-off tests
         return None
+    # A provider needs a stdlib handler to feed it, and the only one is in
+    # opentelemetry-instrumentation-logging. Without it, a provider would be
+    # installed that no record can reach, so the signal counts as unavailable.
+    if load_instrumentation_logging_handler() is None:
+        _logger.warning("otel.logs.handler_unavailable")
+        return None
+    return (
+        logs_api_mod,
+        sdk_logs_mod,
+        sdk_logs_export_mod,
+        sdk_resources_mod.Resource,
+        otlp_logs_mod.OTLPLogExporter,
+    )
 
 
 def attach_w3c_context(traceparent: str, tracestate: str | None) -> object | None:

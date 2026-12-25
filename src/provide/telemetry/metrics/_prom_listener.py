@@ -222,7 +222,7 @@ class _Server(ThreadingHTTPServer):
 
 
 class _Handler(BaseHTTPRequestHandler):
-    server: _Server
+    server: _Server  # ty: ignore[incompatible-mutable-override]
     timeout = READ_TIMEOUT_SECONDS  # applied to the connection by StreamRequestHandler.setup
 
     def setup(self) -> None:

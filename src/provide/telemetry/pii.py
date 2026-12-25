@@ -198,8 +198,8 @@ def _expand_to_token(value: str, start: int, end: int) -> tuple[int, int]:
     # nothing in the signature says so, and the repo runs two type checkers
     # that each need telling separately.
     return (
-        _RUN_BEFORE_END.search(value, 0, start).start(),  # type: ignore[union-attr]  # ty: ignore[unresolved-attribute]
-        _RUN_FROM_POS.match(value, end).end(),  # type: ignore[union-attr]  # ty: ignore[unresolved-attribute]
+        _RUN_BEFORE_END.search(value, 0, start).start(),  # type: ignore[union-attr]  # ty: ignore[missing-union-attribute]
+        _RUN_FROM_POS.match(value, end).end(),  # type: ignore[union-attr]  # ty: ignore[missing-union-attribute]
     )
 
 

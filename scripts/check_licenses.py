@@ -75,7 +75,7 @@ DEV_ONLY_SKIP: frozenset[str] = frozenset(
 def _get_installed_licenses() -> list[dict[str, str]]:
     pip_licenses = Path(sys.executable).parent / "pip-licenses"
     result = subprocess.run(
-        [str(pip_licenses), "--format=json"],
+        [str(pip_licenses), "--format=json", "--from=all"],
         capture_output=True,
         text=True,
     )
@@ -99,6 +99,25 @@ def _license_allowed(license_str: str) -> bool:
     return all(token in ALLOWED_LICENSE_TOKENS for token in tokens)
 
 
+def _declared_license(pkg: dict[str, str]) -> str:
+    """The most authoritative licence statement a package makes.
+
+    The SPDX expression (PEP 639) comes first, then the trove classifiers, then
+    the free-text License field. pip-licenses' default merges all three into one
+    string, so a package that says "MIT" twice in two spellings matches nothing.
+    """
+    for source in ("License-Expression", "License-Classifier", "License-Metadata"):
+        value = pkg.get(source, "UNKNOWN")
+        if value != "UNKNOWN":
+            return value
+    return "UNKNOWN"
+
+
+def _all_allowed(license_str: str) -> bool:
+    """Classifiers are joined with ';' and every one of them has to be allowed."""
+    return all(_license_allowed(part) for part in license_str.split(";"))
+
+
 def main() -> int:
     packages = _get_installed_licenses()
     violations: list[str] = []
@@ -106,11 +125,11 @@ def main() -> int:
 
     for pkg in packages:
         name = pkg["Name"]
-        license_str = pkg["License"]
+        license_str = _declared_license(pkg)
         if name in DEV_ONLY_SKIP:
             skipped.append(name)
             continue
-        if not _license_allowed(license_str):
+        if not _all_allowed(license_str):
             violations.append(f"  {name} {pkg['Version']}: {license_str!r}")
 
     if violations:

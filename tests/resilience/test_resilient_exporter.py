@@ -212,7 +212,7 @@ def test_wrap_exporter_helper_uses_real_failure_enum_lookup() -> None:
     pytest.importorskip("opentelemetry")
     fake = _FakeExporter(_Success)
     wrapper = wrap_exporter("logs", fake)
-    # Real OTel LogExportResult.FAILURE is returned on fail-open drop.
+    # Real OTel LogRecordExportResult.FAILURE is returned on fail-open drop.
     # First verify success passthrough works without enum material.
     assert wrapper.export(["batch"]) is _Success
 
@@ -220,13 +220,9 @@ def test_wrap_exporter_helper_uses_real_failure_enum_lookup() -> None:
 @pytest.mark.otel
 def test_wrap_exporter_returns_real_failure_enum_on_drop() -> None:
     pytest.importorskip("opentelemetry")
-    from opentelemetry.sdk._logs import export as logs_export
+    from opentelemetry.sdk.logs.export import LogRecordExportResult
 
-    # OTel 1.42 renamed LogExportResult -> LogRecordExportResult; resolve the
-    # same way the implementation does so this passes across the supported range.
-    _exports = vars(logs_export)
-    result_cls = _exports.get("LogRecordExportResult") or _exports["LogExportResult"]
     set_exporter_policy("logs", ExporterPolicy(retries=0, timeout_seconds=0.0, fail_open=True))
     fake = _FakeExporter(RuntimeError("boom"))
     wrapper = wrap_exporter("logs", fake)
-    assert wrapper.export(["batch"]) is result_cls.FAILURE
+    assert wrapper.export(["batch"]) is LogRecordExportResult.FAILURE

@@ -43,7 +43,7 @@ def test_build_handlers_reuses_existing_provider_for_safe_logging_reconfigure(mo
         pass
 
     class _LoggingHandler(logging.Handler):
-        def __init__(self, level: int, logger_provider: _Provider) -> None:
+        def __init__(self, level: int, logger_provider: _Provider, log_code_attributes: bool) -> None:
             super().__init__(level=level)
             self.logger_provider = logger_provider
 
@@ -60,13 +60,13 @@ def test_build_handlers_reuses_existing_provider_for_safe_logging_reconfigure(mo
         "_load_otel_logs_components",
         lambda: (
             SimpleNamespace(set_logger_provider=_set_logger_provider),
-            SimpleNamespace(LoggerProvider=object(), LoggingHandler=_LoggingHandler),
+            SimpleNamespace(LoggerProvider=object()),
             SimpleNamespace(BatchLogRecordProcessor=object()),
             object(),
             object(),
         ),
     )
-    monkeypatch.setattr(core_mod, "_load_instrumentation_logging_handler", lambda: None)
+    monkeypatch.setattr(core_mod, "_load_instrumentation_logging_handler", lambda: _LoggingHandler)
 
     handlers = core_mod._build_handlers(next_cfg, logging.DEBUG)
     assert len(handlers) == 2

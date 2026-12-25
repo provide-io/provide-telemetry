@@ -107,10 +107,7 @@ def _patch_otel_pipeline(monkeypatch: pytest.MonkeyPatch, *, set_calls: list[obj
         set_calls.append(provider)
 
     logs_api_mod = SimpleNamespace(set_logger_provider=_set_logger_provider)
-    sdk_logs_mod = SimpleNamespace(
-        LoggerProvider=_RecordingProvider,
-        LoggingHandler=_RecordingLoggingHandler,
-    )
+    sdk_logs_mod = SimpleNamespace(LoggerProvider=_RecordingProvider)
     sdk_logs_export_mod = SimpleNamespace(BatchLogRecordProcessor=_RecordingBatchProcessor)
 
     monkeypatch.setattr(
@@ -118,7 +115,7 @@ def _patch_otel_pipeline(monkeypatch: pytest.MonkeyPatch, *, set_calls: list[obj
         "_load_otel_logs_components",
         lambda: (logs_api_mod, sdk_logs_mod, sdk_logs_export_mod, _RecordingResource, _RecordingExporter),
     )
-    monkeypatch.setattr(core_mod, "_load_instrumentation_logging_handler", lambda: None)
+    monkeypatch.setattr(core_mod, "_load_instrumentation_logging_handler", lambda: _RecordingLoggingHandler)
     return logs_api_mod
 
 
@@ -232,14 +229,15 @@ def test_build_handlers_otel_path_captures_every_argument(monkeypatch: pytest.Mo
     )
 
     # The handler built by _make_otel_logging_handler received the real
-    # sdk_logs_mod, provider, level, and config
+    # provider, level, and config
     # (mutmut_53/54/55/56/57/58/59/60).
     assert handler.kwargs == {
         "level": logging.INFO,
         "logger_provider": provider,
+        "log_code_attributes": False,
     }, (
-        "_make_otel_logging_handler must propagate level and provider from "
-        "_build_handlers into the SDK LoggingHandler constructor."
+        "_make_otel_logging_handler must propagate level, provider and config from "
+        "_build_handlers into the LoggingHandler constructor."
     )
 
     # Module-level _otel_log_provider was assigned the live provider
@@ -259,10 +257,10 @@ def test_build_handlers_passes_real_config_to_make_otel_logging_handler(
     there is indistinguishable from passing the real config. Patch the spot
     directly and assert the config argument is the exact object we supplied.
     """
-    captured: list[tuple[object, object, object, object]] = []
+    captured: list[tuple[object, object, object]] = []
 
-    def _spy(sdk_mod: object, prov: object, lvl: object, cfg: object) -> logging.Handler:
-        captured.append((sdk_mod, prov, lvl, cfg))
+    def _spy(prov: object, lvl: object, cfg: object) -> logging.Handler:
+        captured.append((prov, lvl, cfg))
         return logging.NullHandler()
 
     monkeypatch.setattr(core_mod, "_make_otel_logging_handler", _spy)
@@ -280,7 +278,7 @@ def test_build_handlers_passes_real_config_to_make_otel_logging_handler(
     core_mod._build_handlers(cfg, logging.INFO)
 
     assert len(captured) == 1
-    _sdk, _prov, _lvl, cfg_arg = captured[0]
+    _prov, _lvl, cfg_arg = captured[0]
     assert cfg_arg is cfg, (
         f"_make_otel_logging_handler must receive the real config, got {cfg_arg!r} (kills mutmut_56 config=None)"
     )
@@ -329,10 +327,10 @@ def test_build_handlers_passes_level_to_handler_when_reusing_provider(
     Complements ``TestBuildHandlersConfigArg`` in ``test_logger_surviving_mutants``:
     that test checks ``config``; this one checks ``level`` and ``sdk_logs_mod``.
     """
-    captured: list[tuple[object, object, object, object]] = []
+    captured: list[tuple[object, object, object]] = []
 
-    def _spy(sdk_mod: object, prov: object, lvl: object, cfg: object) -> logging.Handler:
-        captured.append((sdk_mod, prov, lvl, cfg))
+    def _spy(prov: object, lvl: object, cfg: object) -> logging.Handler:
+        captured.append((prov, lvl, cfg))
         return logging.NullHandler()
 
     monkeypatch.setattr(core_mod, "_make_otel_logging_handler", _spy)
@@ -350,8 +348,7 @@ def test_build_handlers_passes_level_to_handler_when_reusing_provider(
     core_mod._build_handlers(cfg, logging.WARNING)
 
     assert len(captured) == 1
-    sdk_mod, prov, lvl, _cfg = captured[0]
-    assert sdk_mod is mock_components[1], "sdk_logs_mod must be propagated"
+    prov, lvl, _cfg = captured[0]
     assert prov is previous_provider, "reuse branch must pass the existing provider"
     assert lvl == logging.WARNING, f"level must propagate, got {lvl!r}"
 

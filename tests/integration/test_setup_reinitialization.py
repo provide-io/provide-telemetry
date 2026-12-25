@@ -51,7 +51,7 @@ class _FakeLogProvider:
 
 
 class _FakeLoggingHandler(logging.Handler):
-    def __init__(self, *, level: int, logger_provider: _FakeLogProvider) -> None:
+    def __init__(self, *, level: int, logger_provider: _FakeLogProvider, log_code_attributes: bool) -> None:
         super().__init__(level=level)
         self.logger_provider = logger_provider
 
@@ -126,7 +126,7 @@ def test_setup_then_shutdown_then_setup_rebuilds_package_local_state_with_fake_s
     _reset_all_for_tests()
 
     logs_api_mod = SimpleNamespace(set_logger_provider=lambda _provider: None)
-    sdk_logs_mod = SimpleNamespace(LoggerProvider=_FakeLogProvider, LoggingHandler=_FakeLoggingHandler)
+    sdk_logs_mod = SimpleNamespace(LoggerProvider=_FakeLogProvider)
     sdk_logs_export_mod = SimpleNamespace(BatchLogRecordProcessor=_FakeLogRecordProcessor)
     otel_trace_api = SimpleNamespace(set_tracer_provider=lambda _provider: None, get_tracer_provider=lambda: None)
     otel_metrics_api = SimpleNamespace(
@@ -141,7 +141,7 @@ def test_setup_then_shutdown_then_setup_rebuilds_package_local_state_with_fake_s
         "_load_otel_logs_components",
         lambda: (logs_api_mod, sdk_logs_mod, sdk_logs_export_mod, _FakeResource, _FakeLogExporter),
     )
-    monkeypatch.setattr(logger_core, "_load_instrumentation_logging_handler", lambda: None)
+    monkeypatch.setattr(logger_core, "_load_instrumentation_logging_handler", lambda: _FakeLoggingHandler)
     monkeypatch.setattr(tracing_provider, "_HAS_OTEL", True)
     monkeypatch.setattr(tracing_provider, "_has_otel", lambda: True)
     monkeypatch.setattr(tracing_provider, "_load_otel_trace_api", lambda: otel_trace_api)

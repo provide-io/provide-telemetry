@@ -13,7 +13,6 @@ reused reads ``core``'s module globals and so stays there.
 from __future__ import annotations
 
 import logging
-import warnings
 from typing import Any, Protocol, cast
 
 from provide.telemetry import _otel
@@ -62,11 +61,10 @@ def log_provider_config_key(config: TelemetryConfig) -> tuple[object, ...]:
 
 
 def make_otel_logging_handler(
-    sdk_logs_mod: Any,
     provider: object,
     level: int,
     config: TelemetryConfig,
-    instrumentation_handler_cls: InstrumentationLoggingHandlerFactory | None = None,
+    handler_cls: InstrumentationLoggingHandlerFactory | None,
 ) -> logging.Handler:
     """Build the stdlib handler that forwards records to the OTel log provider.
 
@@ -74,15 +72,11 @@ def make_otel_logging_handler(
     tests that patch it — controls which one is used. Resolving it internally
     would make the lookup unpatchable from ``core``.
     """
-    if instrumentation_handler_cls is not None:
-        return instrumentation_handler_cls(
-            level=level,
-            logger_provider=provider,
-            log_code_attributes=config.logging.log_code_attributes,
-        )
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        handler = sdk_logs_mod.LoggingHandler(level=level, logger_provider=provider)
-        # cast() returns its second argument unchanged at runtime, so mutating
-        # the type argument cannot be observed.
-        return cast(logging.Handler, handler)  # pragma: no mutate — cast returns its argument unchanged at runtime
+    # load_otel_logs_components() returns nothing when there is no handler
+    # class, so a caller holding a provider always has one.
+    factory = cast(InstrumentationLoggingHandlerFactory, handler_cls)  # pragma: no mutate — cast is a runtime no-op
+    return factory(
+        level=level,
+        logger_provider=provider,
+        log_code_attributes=config.logging.log_code_attributes,
+    )
