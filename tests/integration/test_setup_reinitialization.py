@@ -26,7 +26,7 @@ class _FakeResource:
 
 
 class _FakeLogExporter:
-    def __init__(self, *, endpoint: str, headers: dict[str, str], timeout: float) -> None:
+    def __init__(self, *, endpoint: str, headers: dict[str, str], timeout: float, session: object) -> None:
         self.endpoint = endpoint
         self.headers = headers
         self.timeout = timeout
@@ -60,7 +60,7 @@ class _FakeLoggingHandler(logging.Handler):
 
 
 class _FakeSpanExporter:
-    def __init__(self, *, endpoint: str, headers: dict[str, str], timeout: float) -> None:
+    def __init__(self, *, endpoint: str, headers: dict[str, str], timeout: float, session: object) -> None:
         self.endpoint = endpoint
         self.headers = headers
         self.timeout = timeout
@@ -86,7 +86,7 @@ class _FakeTracerProvider:
 
 
 class _FakeMetricExporter:
-    def __init__(self, *, endpoint: str, headers: dict[str, str], timeout: float) -> None:
+    def __init__(self, *, endpoint: str, headers: dict[str, str], timeout: float, session: object) -> None:
         self.endpoint = endpoint
         self.headers = headers
         self.timeout = timeout

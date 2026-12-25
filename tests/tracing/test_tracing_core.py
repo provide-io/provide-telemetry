@@ -14,6 +14,7 @@ from unittest.mock import Mock
 import pytest
 
 from provide.telemetry import _otel as otel_mod
+from provide.telemetry import _otlp_session as otlp_session_mod
 from provide.telemetry.config import TelemetryConfig
 from provide.telemetry.tracing import get_trace_context, get_tracer, set_trace_context, trace
 from provide.telemetry.tracing import provider as provider_mod
@@ -119,6 +120,7 @@ def test_setup_tracing_with_otel_and_exporter(monkeypatch: pytest.MonkeyPatch) -
     # Bypass the resilient-export wrapper so processor_cls sees the raw exporter —
     # wrapping behavior is covered by tests/resilience/test_resilient_exporter.py.
     monkeypatch.setattr(resilient_exporter_mod, "wrap_exporter", lambda _sig, inner: inner)
+    monkeypatch.setattr(otlp_session_mod, "single_attempt_session", lambda signal: f"{signal}-session")
     cfg = TelemetryConfig.from_env({"OTEL_EXPORTER_OTLP_ENDPOINT": "http://trace"})
     provider_mod.setup_tracing(cfg)
     resource_cls.create.assert_called_once_with(
@@ -127,7 +129,9 @@ def test_setup_tracing_with_otel_and_exporter(monkeypatch: pytest.MonkeyPatch) -
     assert provider_cls.call_count == 1
     assert provider_cls.call_args.kwargs["resource"] == "res"
     assert provider_cls.call_args.kwargs["sampler"] == "sampler"
-    exporter_cls.assert_called_once_with(endpoint="http://trace/v1/traces", headers={}, timeout=10.0)
+    exporter_cls.assert_called_once_with(
+        endpoint="http://trace/v1/traces", headers={}, timeout=10.0, session="traces-session"
+    )
     processor_cls.assert_called_once_with("exporter")
     provider.add_span_processor.assert_called_once_with("processor")
     mock_otel.set_tracer_provider.assert_called_once_with(provider)

@@ -191,7 +191,7 @@ def test_build_handlers_with_otel_endpoint(monkeypatch: pytest.MonkeyPatch) -> N
             return None
 
     class _Exporter:
-        def __init__(self, endpoint: str, headers: dict[str, str], timeout: float) -> None:
+        def __init__(self, endpoint: str, headers: dict[str, str], timeout: float, session: object) -> None:
             self.endpoint = endpoint
             self.headers = headers
             self.timeout = timeout
@@ -279,7 +279,7 @@ def test_build_handlers_prefers_instrumentation_handler(monkeypatch: pytest.Monk
             return None
 
     class _Exporter:
-        def __init__(self, endpoint: str, headers: dict[str, str], timeout: float) -> None:
+        def __init__(self, endpoint: str, headers: dict[str, str], timeout: float, session: object) -> None:
             self.endpoint = endpoint
             self.headers = headers
             self.timeout = timeout

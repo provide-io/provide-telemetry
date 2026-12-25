@@ -290,6 +290,7 @@ def _build_handlers(config: TelemetryConfig, level: int) -> list[logging.Handler
     if components is None:
         return handlers
 
+    from provide.telemetry._otlp_session import single_attempt_session
     from provide.telemetry.resilience import run_with_resilience
     from provide.telemetry.resilient_exporter import wrap_exporter
 
@@ -311,7 +312,8 @@ def _build_handlers(config: TelemetryConfig, level: int) -> list[logging.Handler
         lambda: otlp_exporter_cls(
             endpoint=validate_otlp_endpoint(config.logging.otlp_endpoint),
             headers=config.logging.otlp_headers,
-            timeout=config.exporter.logs_timeout_seconds,
+            timeout=config.exporter.logs_timeout_seconds or None,
+            session=single_attempt_session("logs"),
         ),
     )
     if raw_exporter is None:

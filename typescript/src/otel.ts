@@ -171,7 +171,8 @@ async function registerProviders(cfg: TelemetryConfig): Promise<void> {
         const rawTraceExporter = new OTLPTraceExporter({
           url: tracesEndpoint,
           headers: traceHeaders,
-          timeoutMillis: cfg.exporterTracesTimeoutMs,
+          // 0 means no policy timeout; the exporter rejects it, so use its default.
+          timeoutMillis: cfg.exporterTracesTimeoutMs || undefined,
         });
         // Wrap so every batch export applies retry/timeout/circuit-breaker policy.
         const traceExporter = wrapResilientExporter('traces', rawTraceExporter);

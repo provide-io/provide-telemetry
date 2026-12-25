@@ -13,7 +13,7 @@ exporter retried with exponential backoff. The fix wraps the
 ``PROVIDE_EXPORTER_LOGS_SHUTDOWN_TIMEOUT_SECONDS``.
 
 This test reproduces the original Octowright report: real OTel SDK installed,
-real ``OTEL_EXPORTER_OTLP_ENDPOINT`` set, no collector listening — the entire
+real ``OTEL_EXPORTER_OTLP_ENDPOINT`` set, no collector answering — the entire
 setup/log/shutdown round-trip must complete within a few seconds.
 """
 
@@ -27,6 +27,7 @@ from collections.abc import Generator
 import pytest
 
 from provide.telemetry.config import TelemetryConfig
+from provide.telemetry.health import get_health_snapshot
 from provide.telemetry.logger import get_logger
 from provide.telemetry.setup import _reset_all_for_tests, setup_telemetry, shutdown_telemetry
 
@@ -43,15 +44,54 @@ def _unreachable_port() -> Generator[int, None, None]:
     yield port
 
 
-def test_shutdown_returns_quickly_with_unreachable_otlp_endpoint(
+@pytest.fixture
+def _hanging_port() -> Generator[int, None, None]:
+    """A port that completes the TCP handshake and then never answers."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen()
+        yield int(sock.getsockname()[1])
+
+
+def test_refused_endpoint_fails_the_export_without_waiting(
     monkeypatch: pytest.MonkeyPatch, _unreachable_port: int
+) -> None:
+    """A refused connection is one failed attempt, not a hidden retry chain.
+
+    The shutdown deadline stays at its 5s default: finishing well inside it is
+    what shows that nothing waited for a backoff.
+    """
+    pytest.importorskip("opentelemetry.exporter.otlp.proto.http")
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", f"http://127.0.0.1:{_unreachable_port}")
+    monkeypatch.setenv("PROVIDE_TRACE_ENABLED", "false")
+    monkeypatch.setenv("PROVIDE_METRICS_ENABLED", "false")
+
+    _reset_all_for_tests()
+    try:
+        setup_telemetry(TelemetryConfig.from_env())
+        get_logger("regression").info("refused_endpoint_probe")
+        before = get_health_snapshot().export_failures_logs
+        started = time.monotonic()
+        shutdown_telemetry()
+        elapsed = time.monotonic() - started
+        failures = get_health_snapshot().export_failures_logs - before
+    finally:
+        _reset_all_for_tests()
+
+    assert elapsed < 2.0, f"shutdown_telemetry took {elapsed:.2f}s against a refused endpoint"
+    assert failures == 1
+
+
+def test_shutdown_returns_quickly_with_hanging_otlp_endpoint(
+    monkeypatch: pytest.MonkeyPatch, _hanging_port: int
 ) -> None:
     pytest.importorskip("opentelemetry")
     pytest.importorskip("opentelemetry.exporter.otlp.proto.http")
 
     # Mimic the Octowright shell: OTEL_EXPORTER_OTLP_ENDPOINT inherited from the
-    # environment, pointing at a port where nothing is listening.
-    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", f"http://127.0.0.1:{_unreachable_port}")
+    # environment, pointing at something that accepts and never answers. A closed
+    # port no longer stalls the export, so it would not reach the deadline.
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", f"http://127.0.0.1:{_hanging_port}")
     # Bound shutdown to 1s. Leave per-export timeout at its 10s default so that
     # WITHOUT the bounded-shutdown fix this test would block for ~10s in
     # BatchLogRecordProcessor.force_flush. The 1s shutdown deadline must
@@ -68,7 +108,7 @@ def test_shutdown_returns_quickly_with_unreachable_otlp_endpoint(
         setup_telemetry(cfg)
         # Emit a log so there's something in the export queue at shutdown time;
         # otherwise force_flush would return immediately even without the fix.
-        get_logger("regression").info("unreachable_endpoint_probe")
+        get_logger("regression").info("hanging_endpoint_probe")
 
         # Record warnings out-of-band so we can assert on BOTH elapsed time
         # and the abandon warning without one masking the other. Pre-fix, the

@@ -21,6 +21,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from provide.telemetry import _otlp_session as otlp_session_mod
 from provide.telemetry.config import TelemetryConfig
 from provide.telemetry.logger import core as core_mod
 from provide.telemetry.logger.core import _reset_logging_for_tests
@@ -153,6 +154,7 @@ def test_build_handlers_otel_path_captures_every_argument(monkeypatch: pytest.Mo
 
     set_calls: list[object] = []
     _patch_otel_pipeline(monkeypatch, set_calls=set_calls)
+    monkeypatch.setattr(otlp_session_mod, "single_attempt_session", lambda signal: f"{signal}-session")
 
     handlers = core_mod._build_handlers(cfg, logging.INFO)
 
@@ -198,9 +200,10 @@ def test_build_handlers_otel_path_captures_every_argument(monkeypatch: pytest.Mo
         "endpoint": "http://logs.example:4318",
         "headers": {"X-API-Key": "secret-value"},
         "timeout": 3.5,
+        "session": "logs-session",
     }, (
-        "OTLP exporter must receive endpoint/headers/timeout derived from the "
-        "real config — not None, and all three kwargs present."
+        "OTLP exporter must receive endpoint/headers/timeout/session derived from the "
+        "real config — not None, and all four kwargs present."
     )
 
     # wrap_exporter produced the real ResilientExporter around the exporter

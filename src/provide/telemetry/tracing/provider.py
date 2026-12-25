@@ -183,6 +183,7 @@ def setup_tracing(config: TelemetryConfig) -> None:
         provider_cls(resource=resource, sampler=sampler) if sampler is not None else provider_cls(resource=resource)
     )
     if config.tracing.otlp_endpoint and tls_ready("traces"):
+        from provide.telemetry._otlp_session import single_attempt_session
         from provide.telemetry.resilience import run_with_resilience
         from provide.telemetry.resilient_exporter import wrap_exporter
 
@@ -191,7 +192,8 @@ def setup_tracing(config: TelemetryConfig) -> None:
             lambda: exporter_cls(
                 endpoint=validate_otlp_endpoint(config.tracing.otlp_endpoint),
                 headers=config.tracing.otlp_headers,
-                timeout=config.exporter.traces_timeout_seconds,
+                timeout=config.exporter.traces_timeout_seconds or None,
+                session=single_attempt_session("traces"),
             ),
         )
         if raw_exporter is None:

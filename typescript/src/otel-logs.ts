@@ -117,8 +117,9 @@ export async function setupOtelLogProvider(cfg: TelemetryConfig): Promise<Shutdo
     headers: logsHeaders,
     // Fall back to 10s when the caller supplies a TelemetryConfig without the
     // field set (e.g. tests constructing partial configs). Production callers
-    // always receive the DEFAULTS-merged config from setupTelemetry().
-    timeoutMillis: cfg.exporterLogsTimeoutMs ?? 10000,
+    // always receive the DEFAULTS-merged config from setupTelemetry(). 0 means
+    // no policy timeout; the exporter rejects it, so it falls back as well.
+    timeoutMillis: cfg.exporterLogsTimeoutMs || 10000,
   });
   // Wrap so every batch export applies retry/timeout/circuit-breaker policy.
   const logExporter = wrapResilientExporter('logs', rawLogExporter);

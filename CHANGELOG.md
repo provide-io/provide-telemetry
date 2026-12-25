@@ -30,12 +30,16 @@ OpenTelemetry releases they work with.
 
 ### Changed
 
-- **Go: OpenTelemetry Go 1.48.** The OTLP exporters' own retries are off for all
-  three signals, as they already were in Rust. 1.48 retries a refused
-  connection until the export timeout, which made an unreachable collector
-  block every flush and count towards the circuit breaker as a timeout. A
-  429, 502, 503 or 504 is now one attempt as well;
-  `PROVIDE_EXPORTER_*_RETRIES` sets the number of retries.
+- **`PROVIDE_EXPORTER_*_RETRIES` is now the only retry count, in all five
+  languages.** The OpenTelemetry exporters for Python, TypeScript and Go also
+  retried on their own, inside a single export: a 429, 502, 503 or 504, or a
+  failed connection, was resent with backoff until the export timeout even at
+  the default of 0 retries. An unreachable collector therefore used up the whole
+  flush deadline. Each export is now one request per configured attempt.
+  **If you relied on the built-in retries, set `PROVIDE_EXPORTER_LOGS_RETRIES`,
+  `PROVIDE_EXPORTER_TRACES_RETRIES` and `PROVIDE_EXPORTER_METRICS_RETRIES`:**
+  at 0, a batch that meets one transient error is dropped and counted.
+- **Go: OpenTelemetry Go 1.48.**
 - **C#: OpenTelemetry 1.22 and Microsoft.Extensions 11.0.1.** The target
   framework is still `net10.0`.
 - Every other dependency moved to its latest compatible release, `serde-saphyr`
@@ -43,6 +47,13 @@ OpenTelemetry releases they work with.
 
 ### Fixed
 
+- **Python: a failed OTLP export is counted and retried.** The exporters report a
+  failed request by returning `FAILURE`, which the resilience policy read as a
+  success: `PROVIDE_EXPORTER_*_RETRIES` had no effect on it, and
+  `export_failures_*` stayed at 0 while every batch was lost.
+- **Python and TypeScript: an exporter timeout of 0 no longer breaks export.** It
+  turns the policy timeout off, but it was also passed to the OpenTelemetry
+  exporter, which rejects it. The exporter now uses its own default instead.
 - **C#: an OTLP header value containing `,` or `%` reaches the collector
   intact.** A comma used to end the value and start another header.
 

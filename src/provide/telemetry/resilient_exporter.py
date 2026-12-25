@@ -56,6 +56,10 @@ def _load_failure_result(signal: str) -> Any:
 _UNSET = object()
 
 
+class ExporterReportedFailureError(RuntimeError):
+    """An exporter returned its FAILURE result instead of raising."""
+
+
 class ResilientExporter:
     """Policy-enforcing proxy around an OTel exporter.
 
@@ -81,7 +85,18 @@ class ResilientExporter:
 
     def export(self, *args: Any, **kwargs: Any) -> Any:
         inner_export = self._inner.export
-        result = run_with_resilience(self._signal, lambda: inner_export(*args, **kwargs))
+
+        def attempt() -> Any:
+            # OTel exporters report a failed request by returning FAILURE, not by
+            # raising. Raise it, or the policy counts the attempt as a success:
+            # no retry, no failure count, and a healthy-looking breaker. Matched by
+            # name so that no OTel import is needed; all three enums share it.
+            outcome = inner_export(*args, **kwargs)
+            if getattr(outcome, "name", None) == "FAILURE":
+                raise ExporterReportedFailureError(f"{self._signal} exporter reported FAILURE")
+            return outcome
+
+        result = run_with_resilience(self._signal, attempt)
         if result is None:
             # fail_open policy ran out of retries / circuit is open. Return the
             # canonical FAILURE enum so OTel's Batch processor records the drop
