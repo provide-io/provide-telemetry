@@ -61,7 +61,7 @@ regex = "1.11.1"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 # Pure Rust, with input budgets: the web config it reads is operator-supplied.
-serde-saphyr = { version = "1.3", optional = true, default-features = false, features = ["deserialize"] }
+serde-saphyr = { version = "3.1", optional = true, default-features = false, features = ["deserialize"] }
 sha2 = "0.11"
 thiserror = "2.0"
 tokio = { version = "1.44", features = ["rt", "rt-multi-thread", "sync", "time"] }
@@ -83,8 +83,8 @@ opentelemetry_sdk = { version = "0.33", features = ["spec_unstable_metrics_views
 proptest = "1"
 # Certificates for the TLS tests (listener web config, OTLP client TLS).
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
-rstest = "0.27"
-serde-saphyr = "1.3"
+rstest = "0.29"
+serde-saphyr = "3.1"
 tokio = { version = "1.44", features = ["macros"] }
 
 [[bench]]

@@ -91,6 +91,7 @@ pub(crate) fn build_resource(cfg: &TelemetryConfig) -> Resource {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::acquire_test_state_lock;
     use opentelemetry::Key;
 
     fn attr_value(resource: &Resource, key: &str) -> Option<String> {
@@ -137,6 +138,7 @@ mod tests {
 
     #[test]
     fn resource_falls_back_to_framework_floor_when_unset() {
+        let _guard = acquire_test_state_lock();
         let defaults = TelemetryConfig::default();
         let r = build_resource(&defaults);
         // With nothing set, identity keys carry the framework floor values.
@@ -166,21 +168,21 @@ mod tests {
         let split = env_identity_keys_from(Some("k=v=w,novalue"), None);
         assert!(split.contains("k"));
         assert!(!split.contains("novalue"));
+
+        // A pair with a blank key names nothing.
+        assert!(env_identity_keys_from(Some(" =v"), None).is_empty());
     }
 
     #[test]
     fn env_provided_key_is_not_overridden_by_floor() {
-        // When env supplies service.name and config is at the default, the floor
-        // must not be overlaid (so the env layer shows through). Verify via the
-        // membership gate that drives build_resource.
-        let defaults = TelemetryConfig::default();
-        let env_keys = env_identity_keys_from(None, Some("env-service"));
-        assert!(env_keys.contains(sc::SERVICE_NAME));
-        // The config value equals the default, so build_resource would skip the
-        // floor overlay for this key (leaving the detector's env value in place).
+        let _guard = acquire_test_state_lock();
+        std::env::set_var("OTEL_SERVICE_NAME", "env-service");
+        let r = build_resource(&TelemetryConfig::default());
+        std::env::remove_var("OTEL_SERVICE_NAME");
+
         assert_eq!(
-            defaults.service_name,
-            TelemetryConfig::default().service_name
+            attr_value(&r, sc::SERVICE_NAME),
+            Some("env-service".to_string())
         );
     }
 }

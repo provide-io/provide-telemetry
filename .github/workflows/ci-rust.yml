@@ -95,7 +95,7 @@ jobs:
         with:
           workspaces: rust
       - name: Install cargo-llvm-cov
-        run: cargo install cargo-llvm-cov --version 0.8.5 --locked
+        run: cargo install cargo-llvm-cov --version 0.9.4 --locked
       - name: Enforce 100% project line coverage
         env:
           RUST_TEST_THREADS: "1"
