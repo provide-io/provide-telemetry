@@ -23,7 +23,11 @@ from typing import Any
 import pytest
 
 from provide.telemetry.config import LoggingConfig, TelemetryConfig
-from provide.telemetry.health import get_health_snapshot, reset_health_for_tests
+from provide.telemetry.health import (
+    get_health_snapshot,
+    increment_reserved_field_replacements,
+    reset_health_for_tests,
+)
 from provide.telemetry.logger import _reserved_fields
 from provide.telemetry.logger.context import bind_context, clear_context
 from provide.telemetry.logger.core import _reset_logging_for_tests, configure_logging, get_logger
@@ -164,3 +168,33 @@ def test_the_warned_set_is_per_process_and_reset_between_tests(emit: Any) -> Non
     assert _warnings(log(version="9.9.9")) == ["version"]
     _reserved_fields._reset_reserved_fields_for_tests()
     assert _warnings(log(version="9.9.9")) == ["version"]
+
+
+def test_the_warning_is_logged_under_the_sdk_logger_name(emit: Any) -> None:
+    """The name is what an operator filters on, so it is part of the contract."""
+    lines = emit(_config())(version="9.9.9")
+    warning = next(line for line in lines if line.get("message") == _WARNING)
+    assert warning["logger_name"] == "provide.telemetry.logger"
+
+
+def test_reporting_leaves_the_threads_state_clear(emit: Any) -> None:
+    log = emit(_config())
+    log(version="9.9.9")
+    assert _reserved_fields._state.warning is False
+
+    _reserved_fields._state.warning = True
+    _reserved_fields._reset_reserved_fields_for_tests()
+    assert _reserved_fields._state.warning is False
+
+
+def test_noted_trace_replacements_are_taken_once() -> None:
+    _reserved_fields.note_trace_replacements(("trace_id",))
+    assert _reserved_fields.take_trace_replacements() == ("trace_id",)
+    assert _reserved_fields.take_trace_replacements() == ()
+
+
+def test_a_replacement_counts_one_by_default() -> None:
+    reset_health_for_tests()
+    increment_reserved_field_replacements()
+    assert _replacements() == 1
+    reset_health_for_tests()
