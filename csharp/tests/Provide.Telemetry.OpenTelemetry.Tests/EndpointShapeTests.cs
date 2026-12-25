@@ -20,6 +20,10 @@ public class EndpointShapeTests
     [InlineData("http://user:pw@collector.example")]
     [InlineData("http://[::1]:4318")]
     [InlineData("https://[2001:db8::1]/v1")]
+    [InlineData("HTTPS://collector.example")]
+    [InlineData("http://@collector.example:4318")]
+    [InlineData("http://collector.example/a:b")]
+    [InlineData("http://collector.example?a:b")]
     public void AWellShapedEndpointBuildsASignalUri(string endpoint)
     {
         Assert.NotNull(Endpoints.BuildSignalUri(endpoint, "logs"));
@@ -31,9 +35,19 @@ public class EndpointShapeTests
     [InlineData("http://:4318")]
     [InlineData("http://collector.example:")]
     [InlineData("ftp://collector.example")]
+    [InlineData("://collector.example")]
+    [InlineData("http://collector.example:0/a")]
+    [InlineData("http://user:pw@collector.example:0")]
+    [InlineData("http:///path")]
+    [InlineData("http://?query")]
+    [InlineData("http://user:pw@")]
+    [InlineData("http://user@:4318")]
+    [InlineData("http://user@[::1]x@")]
+    [InlineData("http://user@[::1]x@::1")]
     public void AMalformedHostOrPortIsRefused(string endpoint)
     {
-        Assert.Throws<ConfigurationError>(() => Endpoints.BuildSignalUri(endpoint, "logs"));
+        var error = Assert.Throws<ConfigurationError>(() => Endpoints.BuildSignalUri(endpoint, "logs"));
+        Assert.Equal($"invalid OTLP endpoint: {endpoint}", error.Message);
     }
 
     [Fact]
