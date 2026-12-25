@@ -448,10 +448,10 @@ jobs:
   csharp-mutation:
     needs: changes
     if: needs.changes.outputs.csharp == 'true'
-    # The measured baseline is 33 minutes of wall clock at concurrency 2 on a
-    # workstation; a shared runner is slower, and a hang would otherwise burn
-    # the six-hour default.
-    timeout-minutes: 120
+    # About 2,800 mutants. At concurrency 2 a shared runner needed 110 to 120
+    # minutes, so runs were cut off at the old 120-minute limit. The limit is
+    # here for a hang, which would otherwise burn the six-hour default.
+    timeout-minutes: 240
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -480,7 +480,18 @@ jobs:
       # score falls below break, which the falsifiability check on this gate
       # confirmed by weakening a single assertion.
       - name: Run Stryker.NET mutation tests
-        run: dotnet stryker --skip-version-check
+        run: dotnet stryker --skip-version-check --concurrency 4
+      # Stryker exits 0 when test discovery finds nothing: no mutant is scored,
+      # so no score falls below break. This job passed that way, in 75 seconds,
+      # from mid-November 2026.
+      - name: Require that tests killed mutants
+        run: |
+          killed=$(jq '[.files[].mutants[] | select(.status == "Killed")] | length' StrykerOutput/*/reports/mutation-report.json)
+          echo "killed mutants: ${killed}"
+          if [ "${killed}" -eq 0 ]; then
+            echo "::error::Stryker killed no mutant, so the tests did not run"
+            exit 1
+          fi
       - name: Upload mutation report
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
