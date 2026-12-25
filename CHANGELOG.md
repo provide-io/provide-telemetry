@@ -10,6 +10,47 @@ NuGet `Provide.Telemetry` — share a version number.
 
 ## [Unreleased]
 
+### Breaking
+
+The public API of all five packages is unchanged. What changed is which
+OpenTelemetry releases they work with.
+
+- **Python: the `otel` extra needs OpenTelemetry 1.46 or newer** (it was 1.27).
+  1.46 declared the logs signal stable: its modules lost their leading
+  underscore, and `LoggingHandler` left the SDK for
+  `opentelemetry-instrumentation-logging`, which the extra already installs. An
+  environment with the SDK but without that package now logs
+  `otel.logs.handler_unavailable` and exports no logs.
+- **TypeScript: OpenTelemetry JS 3.x is required for OTLP export**, along with
+  `@opentelemetry/api` 1.10 and Node.js 22.15. Install
+  `@opentelemetry/sdk-trace` in place of `@opentelemetry/sdk-trace-base`, and
+  drop `@opentelemetry/api-logs`: the logs API is part of `@opentelemetry/api`.
+  A host that still registers its logger provider through `api-logs` no longer
+  shares the logs global with this library.
+
+### Changed
+
+- **Go: OpenTelemetry Go 1.48.** The OTLP exporters' own retries are off for all
+  three signals, as they already were in Rust. 1.48 retries a refused
+  connection until the export timeout, which made an unreachable collector
+  block every flush and count towards the circuit breaker as a timeout. A
+  429, 502, 503 or 504 is now one attempt as well;
+  `PROVIDE_EXPORTER_*_RETRIES` sets the number of retries.
+- **C#: OpenTelemetry 1.22 and Microsoft.Extensions 11.0.1.** The target
+  framework is still `net10.0`.
+- Every other dependency moved to its latest compatible release, `serde-saphyr`
+  3 in Rust and `client_golang` 1.25 in Go among them.
+
+### Fixed
+
+- **C#: an OTLP header value containing `,` or `%` reaches the collector
+  intact.** A comma used to end the value and start another header.
+
+### Security
+
+- **C#: YamlDotNet 18.1.2** replaces 16.3.0, which has a high-severity advisory
+  (GHSA-r5w3-c3gf-w53h).
+
 ## [0.11.0] — 2026-10-13
 
 ### Breaking
