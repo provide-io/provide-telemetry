@@ -9,8 +9,13 @@ they contained.
 
 ## [Unreleased]
 
+## [0.12.0] — 2026-12-26
+
 ### Added
 
+- `reserved_field_replacements` in the health snapshot, and one `logger.reserved_field.replaced` warning
+  per field: a stamped `service`, `env`, `version`, `trace_id` or `span_id`
+  replaced a different value from the caller.
 - `attach_prometheus_registry` and `detach_prometheus_registry` (feature
   `prometheus-client`): the pull endpoint also serves a `prometheus-client`
   registry the host owns.

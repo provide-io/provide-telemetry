@@ -10,6 +10,8 @@ NuGet `Provide.Telemetry` — share a version number.
 
 ## [Unreleased]
 
+## [0.12.0] — 2026-12-26
+
 ### Breaking
 
 No existing public API changed in any of the five packages. What changed is

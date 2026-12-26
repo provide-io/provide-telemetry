@@ -7,8 +7,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.12.0] — 2026-12-26
+
 ### Added
 
+- `LogDepth(ctx, logger, level, depth, msg, args...)`: a logging adapter names
+  its caller's file and line instead of its own.
+- `ReservedFieldReplacements` in the health snapshot, and one `logger.reserved_field.replaced` warning
+  per field: a stamped `service`, `env`, `version`, `trace_id` or `span_id`
+  replaced a different value from the caller.
 - `otel.AttachPrometheusRegistry` and `otel.DetachPrometheusRegistry`:
   `MetricsHandler`, `RenderPrometheus` and the listener also serve a
   `client_golang` registry the host owns.
