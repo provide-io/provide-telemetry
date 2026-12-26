@@ -21,6 +21,7 @@ from provide.telemetry.consent import _reset_consent_for_tests
 from provide.telemetry.logger.context import clear_context
 from provide.telemetry.logger.core import _reset_logging_for_tests
 from provide.telemetry.metrics.provider import _set_meter_for_test
+from provide.telemetry.pii import reset_pii_rules_for_tests
 from provide.telemetry.resilience import reset_resilience_for_tests
 from provide.telemetry.runtime import reset_runtime_for_tests
 from provide.telemetry.sampling import reset_sampling_for_tests
@@ -110,6 +111,12 @@ def reset_logger_state() -> None:
     the guarded metric attribute rewrite to '__overflow__'. Under xdist
     this rarely surfaces (each worker has its own process), but mutmut
     runs tests sequentially in one process so state leaks do bite.
+
+    PII rules, custom secret patterns and hooks are cleared because the modules
+    that register them clean up before their own tests, not after the last one.
+    A leftover `A{20,}` pattern redacted the argument of
+    test_secret_assembled_by_formatting_is_redacted when the shuffle ran the two
+    back to back.
     """
     structlog.reset_defaults()
     _reset_logging_for_tests()
@@ -131,6 +138,7 @@ def reset_logger_state() -> None:
     reset_queues_for_tests()
     _reset_consent_for_tests()
     clear_cardinality_limits()
+    reset_pii_rules_for_tests()
     # Bound log context is a contextvar, so a test that binds request_id or
     # session_id and does not clear it leaks into every later test in the same
     # worker. merge_runtime_context does event_dict.update(get_context()), so
