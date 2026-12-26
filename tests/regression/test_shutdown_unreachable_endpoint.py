@@ -36,11 +36,11 @@ pytestmark = pytest.mark.otel
 
 @pytest.fixture
 def _unreachable_port() -> Generator[int, None, None]:
-    """Reserve a local TCP port, then close the socket so connects refuse instantly."""
+    """Reserve a local TCP port, then close the socket so connects are refused."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.bind(("127.0.0.1", 0))
     port = int(sock.getsockname()[1])
-    sock.close()  # closing makes connect() return ECONNREFUSED immediately
+    sock.close()
     yield port
 
 
@@ -53,18 +53,30 @@ def _hanging_port() -> Generator[int, None, None]:
         yield int(sock.getsockname()[1])
 
 
+def _refusal_seconds(port: int) -> float:
+    """How long this platform takes to refuse one connection.
+
+    Nothing on Linux and macOS. Windows retries the handshake first, about 2s.
+    """
+    started = time.monotonic()
+    with pytest.raises(ConnectionRefusedError):
+        socket.create_connection(("127.0.0.1", port))
+    return time.monotonic() - started
+
+
 def test_refused_endpoint_fails_the_export_without_waiting(
     monkeypatch: pytest.MonkeyPatch, _unreachable_port: int
 ) -> None:
     """A refused connection is one failed attempt, not a hidden retry chain.
 
-    The shutdown deadline stays at its 5s default: finishing well inside it is
-    what shows that nothing waited for a backoff.
+    The shutdown deadline stays at its 5s default: finishing inside it, soon
+    after one refusal, is what shows that nothing waited for a backoff.
     """
     pytest.importorskip("opentelemetry.exporter.otlp.proto.http")
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", f"http://127.0.0.1:{_unreachable_port}")
     monkeypatch.setenv("PROVIDE_TRACE_ENABLED", "false")
     monkeypatch.setenv("PROVIDE_METRICS_ENABLED", "false")
+    limit = _refusal_seconds(_unreachable_port) + 2.0
 
     _reset_all_for_tests()
     try:
@@ -78,7 +90,7 @@ def test_refused_endpoint_fails_the_export_without_waiting(
     finally:
         _reset_all_for_tests()
 
-    assert elapsed < 2.0, f"shutdown_telemetry took {elapsed:.2f}s against a refused endpoint"
+    assert elapsed < limit, f"shutdown_telemetry took {elapsed:.2f}s (limit {limit:.2f}s) against a refused endpoint"
     assert failures == 1
 
 

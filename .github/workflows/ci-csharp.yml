@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - "csharp/**"
+      - "global.json"
       - "VERSION"
       - ".github/workflows/ci-csharp.yml"
       - "baselines/perf-csharp.json"
@@ -11,6 +12,7 @@ on:
   pull_request:
     paths:
       - "csharp/**"
+      - "global.json"
       - "VERSION"
       - ".github/workflows/ci-csharp.yml"
       - "baselines/perf-csharp.json"
@@ -77,6 +79,27 @@ jobs:
       # shows up here as a coverage drop rather than as a silent gap.
       - name: Enforce coverage floor
         run: uv run --no-project python ../ci/check_csharp_coverage.py "$RUNNER_TEMP/cscov" --line-floor 100 --branch-floor 98
+
+  # global.json pins SDK 10, the long-term support release. This leg builds with
+  # SDK 11 instead and rolls the tests forward onto the .NET 11 runtime, which
+  # is where a consumer's net11.0 app would load this library.
+  test-dotnet-11:
+    runs-on: ubuntu-latest
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v6
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1  # v5.4.0
+        with:
+          dotnet-version: "11.0.x"
+      - name: Select SDK 11
+        run: |
+          dotnet new globaljson --sdk-version 11.0.100 --roll-forward latestFeature --force
+          dotnet --version | grep '^11\.'
+      - name: Build (warnings as errors)
+        run: dotnet build csharp/Provide.Telemetry.sln -warnaserror
+      - name: Run tests
+        run: dotnet test csharp/Provide.Telemetry.sln --no-build
 
   # Blocks on any vulnerable NuGet package, transitive included, in every
   # project of the solution. Restores first so an unrestored solution cannot

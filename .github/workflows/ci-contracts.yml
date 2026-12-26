@@ -16,6 +16,7 @@ on:
       - "VERSION"
       - ".github/workflows/ci-contracts.yml"
       - "csharp/src/**"
+      - "global.json"
       - "infra/prometheus/**"
       - "ci/prometheus-tls-setup.sh"
       - "e2e/test_prometheus_push_e2e.py"
