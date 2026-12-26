@@ -88,7 +88,7 @@ Not every variable is read by every SDK. The tables below list the union; the
 | `PROVIDE_METRICS_PROMETHEUS_SCOPE_LABELS` | bool | `false` | Add otel_scope_name / otel_scope_version labels to every series. |
 | `PROVIDE_METRICS_PROMETHEUS_TARGET_INFO` | bool | `true` | Emit the target_info series carrying resource attributes. |
 | `PROVIDE_METRICS_HEALTH_OTLP` | bool | `false` | Also export the health metrics over OTLP as observable instruments. |
-| `PROVIDE_METRICS_PROMETHEUS_RUNTIME` | bool | `false` | Add process and language runtime series to the pull endpoint. See [Moving from a Prometheus client](#moving-from-a-prometheus-client). |
+| `PROVIDE_METRICS_PROMETHEUS_RUNTIME` | bool | `false` | Add the process and language runtime series (process_*, go_*, python_*, nodejs_*, dotnet_*) to the pull endpoint. |
 | `PROVIDE_METRICS_PROMETHEUS_WEB_CONFIG` | str | `""` | Path to a Prometheus web config file (the --web.config.file format) enabling TLS and/or basic auth on the Tier 3 listener. Empty means plain HTTP, no auth. |
 <!-- END GENERATED CONFIG: metrics -->
 

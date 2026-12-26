@@ -604,7 +604,7 @@ config_defaults:
     - env: PROVIDE_METRICS_PROMETHEUS_RUNTIME
       type: bool
       default: "false"
-      description: "Add the process and language runtime series (process_*, go_*, python_*, nodejs_*, dotnet_*) to the pull endpoint; see prometheus_metrics.runtime_series."
+      description: "Add the process and language runtime series (process_*, go_*, python_*, nodejs_*, dotnet_*) to the pull endpoint."
       applicability: [python, typescript, go, csharp, rust]
     - env: PROVIDE_METRICS_PROMETHEUS_WEB_CONFIG
       type: str
