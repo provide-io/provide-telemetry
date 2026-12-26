@@ -166,7 +166,9 @@ mod tests {
 
         let mut kept = 0;
         let mut dropped = 0;
-        for _ in 0..256 {
+        // An odd count: with an even one, kept can equal dropped, and counting the
+        // wrong side then goes unnoticed (one run in twenty at 256).
+        for _ in 0..255 {
             if should_sample(Signal::Logs, None).expect("sampling should work") {
                 kept += 1;
             } else {
