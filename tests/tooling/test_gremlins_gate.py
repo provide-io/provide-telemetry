@@ -61,6 +61,20 @@ def _run_shim(tmp_path: Path, output: str, status: int, *args: str) -> tuple[int
         pytest.param("--- FAIL: TestX (0.00s)\nFAIL\nFAIL\texample.com/m\t0.123s\nFAIL\n", 1, 1, id="test-fails"),
         pytest.param("panic: boom\nFAIL\texample.com/m\t0.123s\nFAIL\n", 1, 1, id="test-panics"),
         pytest.param("./a.go:1:1: bad\nFAIL\texample.com/m [build failed]\nFAIL\n", 1, 2, id="does-not-compile"),
+        pytest.param("link: write: input/output error\nFAIL\texample.com/m [build failed]\n", 1, 3, id="linker-breaks"),
+        pytest.param(
+            "a.go:1:1: write $WORK/b002: no space left on device\nFAIL\texample.com/m [build failed]\n",
+            1,
+            3,
+            id="disk-full-while-building",
+        ),
+        pytest.param(
+            "--- FAIL: TestX (0.00s)\n    no space left on device\nFAIL\nFAIL\texample.com/m\t0.123s\n",
+            1,
+            3,
+            id="disk-full-while-testing",
+        ),
+        pytest.param("signal: killed\nFAIL\texample.com/m\t0.123s\nFAIL\n", 1, 3, id="out-of-memory"),
         pytest.param("FAIL\texample.com/m [setup failed]\nFAIL\n", 1, 3, id="module-does-not-resolve"),
         pytest.param('invalid value " 1" for flag -cpu: invalid value\n', 1, 3, id="bad-argument"),
         pytest.param("", 1, 3, id="no-output"),
@@ -85,6 +99,22 @@ def test_shim_puts_the_spec_where_the_tests_look(tmp_path: Path) -> None:
     # A second worker finds the links there and must not write through them.
     subprocess.run(["bash", str(SHIM), "test", "."], cwd=work / "gremlins-1" / "wd-1", env=_env(tmp_path), check=True)
     assert not (REPO_ROOT / "spec" / "spec").is_symlink()
+
+
+def test_shim_gives_each_run_a_cache_it_throws_away(tmp_path: Path) -> None:
+    warm = tmp_path / "warm"
+    warm.mkdir()
+    (warm / "dependency").write_text("compiled", encoding="utf-8")
+    copy = tmp_path / "tmp" / "gremlins-1" / "wd-1"
+    copy.mkdir(parents=True)
+    _script(tmp_path / "go", 'cat "$GOCACHE/dependency"; echo mutant >"$GOCACHE/mutant"')
+    env = {**_env(tmp_path), "GOCACHE": str(warm)}
+
+    # Exit status 0 means the stand-in found the warm entry in the run's own cache.
+    subprocess.run(["bash", str(SHIM), "test", "."], cwd=copy, env=env, check=True)
+
+    assert [path.name for path in warm.iterdir()] == ["dependency"]
+    assert list((tmp_path / "tmp").glob("cache.*")) == []
 
 
 def test_shim_passes_other_commands_through(tmp_path: Path) -> None:

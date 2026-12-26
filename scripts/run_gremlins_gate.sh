@@ -79,7 +79,7 @@ work="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "${work}"' EXIT
 log="${work}/gremlins.log"
 
-mkdir "${work}/bin" "${work}/tmp" "${work}/mod"
+mkdir "${work}/bin" "${work}/tmp" "${work}/mod" "${work}/cache"
 cp "${scripts_dir}/gremlins_go_shim.sh" "${work}/bin/go"
 chmod +x "${work}/bin/go"
 GREMLINS_REAL_GO="$(command -v go)"
@@ -88,6 +88,7 @@ export GREMLINS_REPO_ROOT="${repo_root}"
 export GREMLINS_TMP="${work}/tmp"
 export TMPDIR="${GREMLINS_TMP}"
 export GOWORK=off
+export GOCACHE="${work}/cache"
 export PATH="${work}/bin:${PATH}"
 cd "${module_dir}" || exit 1
 
@@ -97,6 +98,9 @@ if [ "${surface}" = "otel" ]; then
   cp go.sum "${work}/mod/go.sum"
   export GOFLAGS="${GOFLAGS:+${GOFLAGS} }-modfile=${work}/mod/go.mod"
 fi
+
+# Compile the dependencies once, into the cache that every mutant starts from.
+go test -vet=off -run='^$' "${test_scope}" >/dev/null 2>&1 || true # the next step reports a failure
 
 # The same tests, from the same kind of copy, through the same shim, with nothing
 # mutated. If they fail, every mutant would look killed.
@@ -135,8 +139,9 @@ read -r killed lived not_covered <<<"$(
 # is an untested mutant, so it fails the gate for the same reason a survivor
 # does; not-viable mutants do not compile and are legitimately untestable.
 timed_out="$(grep -oE '^Timed out: [0-9]+' "${log}" | tail -1 | grep -oE '[0-9]+' || echo 0)"
+not_viable="$(grep -oE 'Not viable: [0-9]+' "${log}" | tail -1 | grep -oE '[0-9]+' || echo 0)"
 
-echo "gremlins gate (${surface}): killed=${killed} lived=${lived} not_covered=${not_covered} timed_out=${timed_out}"
+echo "gremlins gate (${surface}): killed=${killed} lived=${lived} not_covered=${not_covered} timed_out=${timed_out} not_viable=${not_viable}"
 
 rc=0
 if [ -s "${GREMLINS_TMP}/undecided.log" ]; then

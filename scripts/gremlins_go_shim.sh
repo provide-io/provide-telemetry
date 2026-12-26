@@ -13,7 +13,7 @@
 # This shim runs the real `go` and reports to gremlins:
 #   0  the tests passed                          -> gremlins: lived
 #   1  the output shows a test failing           -> gremlins: killed
-#   2  the mutant does not compile               -> gremlins: not viable
+#   2  the compiler rejected the mutant          -> gremlins: not viable
 #   3  anything else, with the output recorded   -> gremlins: lived, and
 #      run_gremlins_gate.sh fails the job and prints what was recorded
 #
@@ -44,6 +44,16 @@ for parent in "${PWD}/.." "${PWD}/../.."; do
   ln -sn "${GREMLINS_REPO_ROOT}/spec" "${parent}/spec" 2>/dev/null || true
 done
 
+# Each run leaves some 13 MB in the build cache, 9 GB over the root surface, so
+# it gets a copy of the warm cache to throw away. Hard links make that cheap;
+# not every cp has them.
+cache="$(mktemp -d "${GREMLINS_TMP}/cache.XXXXXX")"
+trap 'rm -rf "${cache}"' EXIT
+if [ -d "${GOCACHE:-}" ]; then
+  cp -al "${GOCACHE}/." "${cache}" 2>/dev/null || cp -R "${GOCACHE}/." "${cache}"
+fi
+export GOCACHE="${cache}"
+
 output="$(mktemp "${GREMLINS_TMP}/output.XXXXXX")"
 # -vet=off: a mutant that only vet objects to is still for the tests to catch.
 "${GREMLINS_REAL_GO}" test -vet=off "$@" >"${output}" 2>&1
@@ -54,15 +64,21 @@ if [ "${status}" -eq 0 ]; then
   exit 0
 fi
 cat "${output}" # gremlins discards it; the gate's own unmutated run shows it
-# A failing test, a panic or a crash all end in "FAIL<tab>package<tab>1.234s".
-# A package that never ran ends in "[build failed]" or "[setup failed]" instead.
-if grep -qE $'^FAIL\t[^\t]+\t[0-9.]+s$' "${output}"; then
-  rm -f "${output}"
-  exit 1
-fi
-if grep -qE '^FAIL.*\[build failed\]$' "${output}"; then
-  rm -f "${output}"
-  exit 2
+# A full disk or the kernel's out-of-memory killer fails builds and tests alike,
+# and says nothing about the mutant.
+if ! grep -qE 'no space left on device|signal: killed' "${output}"; then
+  # A failing test, a panic or a crash all end in "FAIL<tab>package<tab>1.234s".
+  # A package that never ran ends in "[build failed]" or "[setup failed]".
+  if grep -qE $'^FAIL\t[^\t]+\t[0-9.]+s$' "${output}"; then
+    rm -f "${output}"
+    exit 1
+  fi
+  # "[build failed]" also covers a toolchain that broke down. Only a position in
+  # the source, "./a.go:12:5: ...", shows that the compiler refused the code.
+  if grep -qE '^FAIL.*\[build failed\]$' "${output}" && grep -qE '\.go:[0-9]+:[0-9]+: ' "${output}"; then
+    rm -f "${output}"
+    exit 2
+  fi
 fi
 {
   echo "--- go test $* (in ${PWD}, exit ${status})"
