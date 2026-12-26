@@ -16,6 +16,8 @@ Two things to know when reading it:
 
 ## [Unreleased]
 
+## [0.12.0] — 2026-12-26
+
 ### Breaking
 
 - **OpenTelemetry JS 3.x is required for OTLP export**, along with
@@ -28,6 +30,9 @@ Two things to know when reading it:
 
 ### Added
 
+- `reservedFieldReplacements` in the health snapshot, and one `logger.reserved_field.replaced` warning
+  per field: a stamped `service`, `env`, `version`, `trace_id` or `span_id`
+  replaced a different value from the caller.
 - `attachPrometheusRegistry` and `detachPrometheusRegistry` in
   `@provide-io/telemetry/prometheus`: the pull endpoint also serves a
   `prom-client` registry the host owns.
@@ -53,6 +58,8 @@ Two things to know when reading it:
 
 ### Fixed
 
+- A series an observable stops reporting leaves the Prometheus scrape. It used to
+  keep its last value until the process ended.
 - **An exporter timeout of 0 no longer breaks export.** It turns the policy
   timeout off, but it was also passed to the OpenTelemetry exporter, which
   rejects it. The exporter now uses its own default instead.

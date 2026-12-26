@@ -8,8 +8,13 @@ languages; this file covers only what shipped to NuGet.
 
 ## [Unreleased]
 
+## [0.12.0] — 2026-12-26
+
 ### Added
 
+- `ReservedFieldReplacements` in the health snapshot, and one `logger.reserved_field.replaced` warning
+  per field: a stamped `service`, `env`, `version`, `trace_id` or `span_id`
+  replaced a different value from the caller.
 - `PrometheusMetrics.AttachPrometheusRegistry` and `DetachPrometheusRegistry`: the
   pull endpoint also serves a `prometheus-net` registry the host owns.
 - `ObservableGroup`: several observable instruments from one callback that runs
