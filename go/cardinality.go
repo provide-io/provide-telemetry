@@ -4,6 +4,8 @@
 package telemetry
 
 import (
+	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -89,6 +91,9 @@ func _countLive[K comparable, V any](cache *expirable.LRU[K, V]) int {
 }
 
 func _guardValue(key, value string, limit CardinalityLimit) string {
+	if value == _overflowValue {
+		return value // already guarded: must not take up one of the key's values
+	}
 	_cardinalityMu.Lock()
 	cache := _lruForKey(key, limit)
 	_, exists := cache.Get(value)
@@ -111,10 +116,7 @@ func _guardValue(key, value string, limit CardinalityLimit) string {
 func GuardAttributes(attrs map[string]string) map[string]string {
 	result := make(map[string]string, len(attrs))
 	for key, value := range attrs {
-		_cardinalityMu.RLock()
-		limit, hasLimit := _cardinalityLimits[key]
-		_cardinalityMu.RUnlock()
-
+		limit, hasLimit := _limitFor(key)
 		if !hasLimit {
 			result[key] = value
 			continue
@@ -122,4 +124,31 @@ func GuardAttributes(attrs map[string]string) map[string]string {
 		result[key] = _guardValue(key, value, limit)
 	}
 	return result
+}
+
+// _guardAttrs applies the cardinality limits to an instrument's attributes. A
+// value is counted by its string form and keeps its type unless it is replaced.
+// The caller's slice is never written to.
+func _guardAttrs(attrs []slog.Attr) []slog.Attr {
+	guarded := attrs
+	for i, a := range attrs {
+		limit, limited := _limitFor(a.Key)
+		if !limited {
+			continue
+		}
+		if _guardValue(a.Key, a.Value.Resolve().String(), limit) == _overflowValue {
+			if &guarded[0] == &attrs[0] {
+				guarded = slices.Clone(attrs)
+			}
+			guarded[i] = slog.String(a.Key, _overflowValue)
+		}
+	}
+	return guarded
+}
+
+func _limitFor(key string) (CardinalityLimit, bool) {
+	_cardinalityMu.RLock()
+	defer _cardinalityMu.RUnlock()
+	limit, ok := _cardinalityLimits[key]
+	return limit, ok
 }

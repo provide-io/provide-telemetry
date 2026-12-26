@@ -11,7 +11,7 @@
 //! ([`retain_observed`]).
 
 use std::any::Any;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use opentelemetry::global;
@@ -19,6 +19,7 @@ use opentelemetry::metrics::AsyncInstrument;
 use opentelemetry::KeyValue;
 
 use super::metrics::{meter_provider_installed, InstrumentMeta, METER_NAME};
+use crate::cardinality::{guard_in_place, OVERFLOW_VALUE};
 use crate::observable::{collect, ObservableKind, Observation, Shared};
 use crate::prometheus::render::{Labels, Points, ResourceView};
 
@@ -102,32 +103,53 @@ fn report(observer: &dyn AsyncInstrument<f64>, observations: Vec<Observation>) {
     }
 }
 
-/// Register `callback` with the installed provider, or return `None` when we
-/// have not installed one: the observable then never runs.
-pub(crate) fn register<F>(
+/// Apply the cardinality limits to what a callback reported.
+///
+/// OTel keeps only the last of several observations with the same attributes,
+/// so a sum's overflowed ones are added up here rather than lost.
+fn guarded(kind: ObservableKind, observations: Vec<Observation>) -> Vec<Observation> {
+    let mut out = Vec::with_capacity(observations.len());
+    let mut overflowed: BTreeMap<BTreeMap<String, String>, f64> = BTreeMap::new();
+    for observation in observations {
+        let mut attributes = observation.attributes.unwrap_or_default();
+        guard_in_place(attributes.iter_mut());
+        if kind != ObservableKind::Gauge && attributes.values().any(|v| v == OVERFLOW_VALUE) {
+            *overflowed.entry(attributes).or_default() += observation.value;
+        } else {
+            out.push(Observation::with_attributes(observation.value, attributes));
+        }
+    }
+    out.extend(
+        overflowed
+            .into_iter()
+            .map(|(attributes, value)| Observation::with_attributes(value, attributes)),
+    );
+    out
+}
+
+/// Create the OTel instrument that reports what `source` returns, on the
+/// installed provider. `shared` identifies the observable it belongs to.
+pub(super) fn build<F>(
     kind: ObservableKind,
     meta: InstrumentMeta<'_>,
-    shared: Arc<Shared>,
-    callback: F,
-) -> Option<Box<dyn Any + Send + Sync>>
+    shared: &Arc<Shared>,
+    source: F,
+) -> Box<dyn Any + Send + Sync>
 where
     F: Fn() -> Vec<Observation> + Send + Sync + 'static,
 {
-    if !meter_provider_installed() {
-        return None;
-    }
     let meter = global::meter(METER_NAME);
     let name = meta.name.to_string();
-    let id = Arc::as_ptr(&shared) as usize;
+    let id = Arc::as_ptr(shared) as usize;
     let recorded_as = name.clone();
     let observe = move |observer: &dyn AsyncInstrument<f64>| {
-        let observations = collect(&shared, &callback);
+        let observations = guarded(kind, source());
         record_observed(&recorded_as, id, &observations);
         report(observer, observations);
     };
     let description = meta.description.unwrap_or("").to_string();
     let unit = meta.unit.unwrap_or("").to_string();
-    let instrument: Box<dyn Any + Send + Sync> = match kind {
+    match kind {
         ObservableKind::Counter => Box::new(
             meter
                 .f64_observable_counter(name)
@@ -152,8 +174,27 @@ where
                 .with_callback(observe)
                 .build(),
         ),
-    };
-    Some(instrument)
+    }
+}
+
+/// Register `callback` with the installed provider, or return `None` when we
+/// have not installed one: the observable then never runs.
+pub(crate) fn register<F>(
+    kind: ObservableKind,
+    meta: InstrumentMeta<'_>,
+    shared: Arc<Shared>,
+    callback: F,
+) -> Option<Box<dyn Any + Send + Sync>>
+where
+    F: Fn() -> Vec<Observation> + Send + Sync + 'static,
+{
+    if !meter_provider_installed() {
+        return None;
+    }
+    let source_state = Arc::clone(&shared);
+    Some(build(kind, meta, &shared, move || {
+        collect(&source_state, &callback)
+    }))
 }
 
 #[cfg(test)]

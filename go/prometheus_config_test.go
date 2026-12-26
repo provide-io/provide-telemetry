@@ -221,13 +221,14 @@ func TestPrometheusConfig_ScalarSettingsAreRead(t *testing.T) {
 		"PROVIDE_METRICS_PROMETHEUS_TARGET_INFO":  "false",
 		"PROVIDE_METRICS_PROMETHEUS_WEB_CONFIG":   " /etc/web.yml ",
 		"PROVIDE_METRICS_HEALTH_OTLP":             "true",
+		"PROVIDE_METRICS_PROMETHEUS_RUNTIME":      "true",
 		"PROVIDE_METRICS_PROMETHEUS_LISTEN":       " TRUE ",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := cfg.Metrics.Prometheus
-	if p.Host != "0.0.0.0" || !p.ScopeLabels || p.TargetInfo || p.WebConfig != "/etc/web.yml" || p.Listen != "true" {
+	if p.Host != "0.0.0.0" || !p.ScopeLabels || p.TargetInfo || p.WebConfig != "/etc/web.yml" || p.Listen != "true" || !p.Runtime {
 		t.Fatalf("got %+v", p)
 	}
 	if !cfg.Metrics.HealthOTLP {
@@ -238,6 +239,7 @@ func TestPrometheusConfig_ScalarSettingsAreRead(t *testing.T) {
 func TestPrometheusConfig_InvalidBoolsAreErrors(t *testing.T) {
 	for _, key := range []string{
 		"PROVIDE_METRICS_PROMETHEUS_SCOPE_LABELS", "PROVIDE_METRICS_PROMETHEUS_TARGET_INFO", "PROVIDE_METRICS_HEALTH_OTLP",
+		"PROVIDE_METRICS_PROMETHEUS_RUNTIME",
 	} {
 		_, err := _promConfig(t, map[string]string{key: "maybe"})
 		_wantConfigError(t, key, err)

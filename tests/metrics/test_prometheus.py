@@ -280,7 +280,7 @@ def test_setup_attaches_the_pull_reader_and_marks_ready(monkeypatch: pytest.Monk
     readers = provider_cls.call_args.kwargs["metric_readers"]
     assert len(readers) == 1 and isinstance(readers[0], _FakeBase)
     assert _status() == prom.READY
-    assert prom._serving == (readers[0], render.RenderOptions("NoTranslation", skip=prom.HEALTH_METRIC_NAMES))
+    assert prom._serving == (readers[0], render.RenderOptions("NoTranslation", skip=prom.HEALTH_METRIC_NAMES), None)
     shutdown_metrics(timeout_seconds=0.1)
     assert _status() == prom.SHUT_DOWN
 

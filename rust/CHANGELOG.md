@@ -11,6 +11,12 @@ they contained.
 
 ### Added
 
+- `attach_prometheus_registry` and `detach_prometheus_registry` (feature
+  `prometheus-client`): the pull endpoint also serves a `prometheus-client`
+  registry the host owns.
+- `observable_group`: several observable instruments from one callback that runs
+  once per collection.
+- `PROVIDE_METRICS_PROMETHEUS_RUNTIME=true` serves `process_*` on Linux.
 - `Histogram::with_boundaries`: bucket boundaries for a histogram.
 - `register_health_metrics`: the `provide_telemetry_*`
   health series in a `prometheus-client` registry the host owns. Needs the new
@@ -18,6 +24,8 @@ they contained.
 
 ### Changed
 
+- Registered cardinality limits apply to every instrument's attributes without a
+  call to `guard_attributes`. A value over the limit is reported as `__overflow__`.
 - Dependencies moved to their latest releases, `serde-saphyr` 3 among them. It
   reads the Prometheus listener's web config, whose format is unchanged.
 

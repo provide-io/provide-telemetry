@@ -67,12 +67,20 @@ if TYPE_CHECKING:
     from provide.telemetry.metrics import counter, gauge, histogram
     from provide.telemetry.metrics.observable import (
         ObservableInstrument,
+        ObservableSpec,
         Observation,
         observable_counter,
         observable_gauge,
+        observable_group,
         observable_up_down_counter,
     )
-    from provide.telemetry.metrics.prometheus import metrics_handler, register_health_metrics, render_prometheus
+    from provide.telemetry.metrics.prometheus import (
+        attach_prometheus_registry,
+        detach_prometheus_registry,
+        metrics_handler,
+        register_health_metrics,
+        render_prometheus,
+    )
     from provide.telemetry.pii import (
         PIIRule,
         get_pii_rules,
@@ -142,6 +150,7 @@ __all__ = [
     "HealthSnapshot",
     "LogSeverity",
     "ObservableInstrument",
+    "ObservableSpec",
     "Observation",
     "PIIRule",
     "ProviderImmutableError",
@@ -159,6 +168,7 @@ __all__ = [
     "TelemetryMiddleware",
     "TelemetryRuntime",
     "__version__",
+    "attach_prometheus_registry",
     "bind_context",
     "bind_propagation_context",
     "bind_session_context",
@@ -171,6 +181,7 @@ __all__ = [
     "clear_session_context",
     "clear_websocket_context",
     "counter",
+    "detach_prometheus_registry",
     "enable_receipts",
     "event",
     "event_name",
@@ -206,6 +217,7 @@ __all__ = [
     "metrics_handler",
     "observable_counter",
     "observable_gauge",
+    "observable_group",
     "observable_up_down_counter",
     "parse_baggage",
     "parse_level",

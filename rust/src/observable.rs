@@ -47,19 +47,63 @@ impl Observation {
 
 /// The kinds of observable instrument.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ObservableKind {
+pub enum ObservableKind {
     Counter,
     Gauge,
     UpDownCounter,
 }
 
+/// One instrument of an [`observable_group`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ObservableSpec {
+    pub name: String,
+    pub kind: ObservableKind,
+    pub description: Option<String>,
+    pub unit: Option<String>,
+}
+
+impl ObservableSpec {
+    /// A spec with no description or unit.
+    pub fn new(name: &str, kind: ObservableKind) -> Self {
+        Self {
+            name: name.to_string(),
+            kind,
+            description: None,
+            unit: None,
+        }
+    }
+
+    #[must_use]
+    pub fn with_description(mut self, description: &str) -> Self {
+        self.description = Some(description.to_string());
+        self
+    }
+
+    #[must_use]
+    pub fn with_unit(mut self, unit: &str) -> Self {
+        self.unit = Some(unit.to_string());
+        self
+    }
+}
+
 /// State shared between a handle and the callback registered with the provider.
 #[derive(Debug)]
 pub(crate) struct Shared {
-    name: String,
-    registered: AtomicBool,
+    /// The instrument's name; a group's are joined with commas.
+    pub(crate) name: String,
+    pub(crate) registered: AtomicBool,
     #[cfg_attr(not(feature = "otel"), allow(dead_code))] // read by collect()
     failures: AtomicU64,
+}
+
+impl Shared {
+    pub(crate) fn new(name: String) -> Arc<Self> {
+        Arc::new(Self {
+            name,
+            registered: AtomicBool::new(false),
+            failures: AtomicU64::new(0),
+        })
+    }
 }
 
 /// A registered observable; [`ObservableInstrument::unregister`] stops its callback.
@@ -95,6 +139,36 @@ impl ObservableInstrument {
     }
 }
 
+/// A registered [`observable_group`]; [`ObservableGroup::unregister`] stops its callback.
+pub struct ObservableGroup {
+    shared: Arc<Shared>,
+    /// Keeps the OTel instruments alive for as long as the handle is.
+    #[cfg(feature = "otel")]
+    _instruments: Option<Vec<Box<dyn std::any::Any + Send + Sync>>>,
+}
+
+impl std::fmt::Debug for ObservableGroup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ObservableGroup")
+            .field("names", &self.shared.name)
+            .field("registered", &self.registered())
+            .finish()
+    }
+}
+
+impl ObservableGroup {
+    /// Whether the callback is attached to a provider and not unregistered.
+    pub fn registered(&self) -> bool {
+        self.shared.registered.load(Ordering::Acquire)
+    }
+
+    /// Stop the callback for every instrument of the group. Calling it again,
+    /// or on an unattached group, is a no-op.
+    pub fn unregister(&self) {
+        self.shared.registered.store(false, Ordering::Release);
+    }
+}
+
 /// The collection-time metrics gates: the runtime enabled flag and consent.
 #[cfg_attr(not(feature = "otel"), allow(dead_code))] // only providers collect
 fn metrics_allowed() -> bool {
@@ -105,23 +179,26 @@ fn metrics_allowed() -> bool {
 /// Run `callback` for one collection, honouring the gates. A panicking
 /// callback contributes nothing, and only its first failure is reported.
 #[cfg_attr(not(feature = "otel"), allow(dead_code))] // only providers collect
+pub(crate) fn run<T>(shared: &Shared, callback: impl Fn() -> T) -> Option<T> {
+    if !shared.registered.load(Ordering::Acquire) || !metrics_allowed() {
+        return None;
+    }
+    let result = catch_unwind(AssertUnwindSafe(callback)).ok();
+    if result.is_none() {
+        note_failure(shared);
+    }
+    result
+}
+
+/// One instrument's observations for one collection.
+#[cfg_attr(not(feature = "otel"), allow(dead_code))] // only providers collect
 pub(crate) fn collect<F>(shared: &Shared, callback: &F) -> Vec<Observation>
 where
     F: Fn() -> Vec<Observation>,
 {
-    if !shared.registered.load(Ordering::Acquire) || !metrics_allowed() {
-        return Vec::new();
-    }
-    match catch_unwind(AssertUnwindSafe(callback)) {
-        Ok(observations) => {
-            increment_emitted(Signal::Metrics, observations.len() as u64);
-            observations
-        }
-        Err(_) => {
-            note_failure(shared);
-            Vec::new()
-        }
-    }
+    let observations = run(shared, callback).unwrap_or_default();
+    increment_emitted(Signal::Metrics, observations.len() as u64);
+    observations
 }
 
 /// Count a failed collection; true the first time, when the one warning is logged.
@@ -147,11 +224,7 @@ fn register<F>(
 where
     F: Fn() -> Vec<Observation> + Send + Sync + 'static,
 {
-    let shared = Arc::new(Shared {
-        name: name.to_string(),
-        registered: AtomicBool::new(false),
-        failures: AtomicU64::new(0),
-    });
+    let shared = Shared::new(name.to_string());
     #[cfg(feature = "otel")]
     {
         let instrument = crate::otel::observable::register(
@@ -223,6 +296,38 @@ where
         description,
         unit,
     )
+}
+
+/// Register one callback reporting every instrument in `specs`, for metrics
+/// that all come from one snapshot of the host's state.
+///
+/// The callback runs once per collection, however many instruments there are,
+/// and maps an instrument's name to its observations. A declared name it leaves
+/// out reports nothing in that collection; a name `specs` does not declare is
+/// ignored, with one warning on stderr.
+pub fn observable_group<F>(specs: Vec<ObservableSpec>, callback: F) -> ObservableGroup
+where
+    F: Fn() -> BTreeMap<String, Vec<Observation>> + Send + Sync + 'static,
+{
+    let names: Vec<&str> = specs.iter().map(|spec| spec.name.as_str()).collect();
+    let shared = Shared::new(names.join(","));
+    #[cfg(feature = "otel")]
+    {
+        let instruments =
+            crate::otel::observable_group::register(&specs, Arc::clone(&shared), callback);
+        shared
+            .registered
+            .store(instruments.is_some(), Ordering::Release);
+        ObservableGroup {
+            shared,
+            _instruments: instruments,
+        }
+    }
+    #[cfg(not(feature = "otel"))]
+    {
+        let _ = callback;
+        ObservableGroup { shared }
+    }
 }
 
 #[cfg(test)]

@@ -70,46 +70,49 @@ fn prune_expired_values(seen: &mut HashMap<String, Instant>, ttl_seconds: f64, n
     seen.retain(|_, seen_at| now.duration_since(*seen_at) < ttl);
 }
 
+/// Whether `value` may be reported under `key`: no limit is registered, the
+/// value is already one of the key's, or there is room for it.
+fn admit(state: &mut CardinalityState, key: &str, value: &str) -> bool {
+    let Some(limit) = state.limits.get(key).cloned() else {
+        return true;
+    };
+    // The replacement never takes one of the key's values, so guarding
+    // attributes twice changes nothing.
+    if value == OVERFLOW_VALUE {
+        return true;
+    }
+    let now = Instant::now();
+    let prune_now = should_prune(state.last_prune.get(key).copied(), now);
+    let seen = state.seen.entry(key.to_string()).or_default();
+    if prune_now {
+        prune_expired_values(seen, limit.ttl_seconds, now);
+        state.last_prune.insert(key.to_string(), now);
+    }
+    if !seen.contains_key(value) && seen.len() >= limit.max_values {
+        return false;
+    }
+    seen.insert(value.to_string(), now);
+    true
+}
+
+/// [`guard_attributes`] on the entries of any map.
+pub(crate) fn guard_in_place<'a>(attributes: impl Iterator<Item = (&'a String, &'a mut String)>) {
+    let mut state = crate::_lock::lock(state());
+    for (key, value) in attributes {
+        if !admit(&mut state, key, value) {
+            *value = OVERFLOW_VALUE.to_string();
+        }
+    }
+}
+
 /// Enforce cardinality limits on an attribute map.
 /// Values that exceed the registered per-key limit are replaced with `OVERFLOW_VALUE`.
-pub fn guard_attributes(attributes: HashMap<String, String>) -> HashMap<String, String> {
-    let now = Instant::now();
-    let mut out = HashMap::with_capacity(attributes.len());
-
-    for (key, value) in attributes {
-        let mut guard = crate::_lock::lock(state());
-        let Some(limit) = guard.limits.get(&key).cloned() else {
-            out.insert(key, value);
-            continue;
-        };
-
-        let last_prune = guard.last_prune.get(&key).copied();
-        let prune_now = should_prune(last_prune, now);
-
-        if prune_now {
-            let seen = guard.seen.entry(key.clone()).or_default();
-            prune_expired_values(seen, limit.ttl_seconds, now);
-            guard.last_prune.insert(key.clone(), now);
-        }
-
-        let seen = guard.seen.entry(key.clone()).or_default();
-
-        if seen.contains_key(&value) {
-            seen.insert(value.clone(), now);
-            out.insert(key, value);
-            continue;
-        }
-
-        if seen.len() >= limit.max_values {
-            out.insert(key, OVERFLOW_VALUE.to_string());
-            continue;
-        }
-
-        seen.insert(value.clone(), now);
-        out.insert(key, value);
-    }
-
-    out
+///
+/// Counters, gauges, histograms and observables apply this to their attributes
+/// by themselves; guarding attributes twice changes nothing.
+pub fn guard_attributes(mut attributes: HashMap<String, String>) -> HashMap<String, String> {
+    guard_in_place(attributes.iter_mut());
+    attributes
 }
 
 #[cfg(test)]
@@ -217,5 +220,27 @@ mod tests {
         assert_eq!(seen.len(), 1);
         assert!(seen.contains_key("fresh"));
         assert!(!seen.contains_key("stale"));
+    }
+
+    #[test]
+    fn cardinality_test_overflow_value_never_takes_a_slot() {
+        let _guard = acquire_test_state_lock();
+        clear_cardinality_limits();
+        register_cardinality_limit(
+            "user.id",
+            CardinalityLimit {
+                max_values: 1,
+                ttl_seconds: 60.0,
+            },
+        );
+        let guard = |value: &str| {
+            guard_attributes(HashMap::from([("user.id".to_string(), value.to_string())]))["user.id"]
+                .clone()
+        };
+        assert_eq!(guard(OVERFLOW_VALUE), OVERFLOW_VALUE);
+        assert_eq!(guard("a"), "a");
+        assert_eq!(guard("b"), OVERFLOW_VALUE);
+        assert_eq!(guard("a"), "a");
+        clear_cardinality_limits();
     }
 }

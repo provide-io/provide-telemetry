@@ -80,10 +80,18 @@ export type {
 export {
   observableCounter,
   observableGauge,
+  observableGroup,
   observableUpDownCounter,
   ObservableInstrument,
 } from './metrics-observable.js';
-export type { Observation, ObservableCallback } from './metrics-observable.js';
+export type {
+  Observation,
+  ObservableCallback,
+  ObservableGroupCallback,
+  ObservableGroupResult,
+  ObservableKind,
+  ObservableSpec,
+} from './metrics-observable.js';
 
 // Tracing (mirrors Python @trace decorator)
 export {

@@ -39,6 +39,8 @@ afterEach(async () => {
 describe('metricsHandler', () => {
   it('exports exactly the Tier 2 surface', () => {
     expect(Object.keys(entry).sort()).toEqual([
+      'attachPrometheusRegistry',
+      'detachPrometheusRegistry',
       'metricsHandler',
       'registerHealthMetrics',
       'renderPrometheus',

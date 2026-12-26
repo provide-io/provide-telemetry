@@ -200,6 +200,11 @@ func applyPrometheusOutputEnv(p *PrometheusConfig, env func(string) string) erro
 		return err
 	}
 	p.TargetInfo = targetInfo
+	runtimeSeries, err := parseEnvBool(env("PROVIDE_METRICS_PROMETHEUS_RUNTIME"), false, "PROVIDE_METRICS_PROMETHEUS_RUNTIME")
+	if err != nil {
+		return err
+	}
+	p.Runtime = runtimeSeries
 	return nil
 }
 

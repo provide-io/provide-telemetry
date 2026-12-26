@@ -195,6 +195,7 @@ describe('DEFAULTS — cold-module contract snapshot', () => {
       prometheusTranslation: 'UnderscoreEscapingWithSuffixes',
       prometheusScopeLabels: false,
       prometheusTargetInfo: true,
+      prometheusRuntime: false,
       prometheusWebConfig: '',
       samplingLogsRate: 1,
       samplingTracesRate: 1,

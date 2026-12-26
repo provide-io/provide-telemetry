@@ -182,6 +182,7 @@ src/provide/telemetry/
 │   ├── prometheus.py    # Prometheus pull reader, status, Tier 2 handler
 │   ├── _prom_listener.py # Tier 3 standalone listener
 │   ├── _prom_render.py, _prom_names.py  # Text exposition rendering, name translation
+│   ├── _prom_registry.py # Families from a prometheus_client registry (attached, runtime)
 │   └── _health_otlp.py  # PROVIDE_METRICS_HEALTH_OTLP: health series as observable instruments
 ├── asgi/
 │   ├── middleware.py    # TelemetryMiddleware — binds request/session context, baggage extraction

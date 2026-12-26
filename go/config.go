@@ -102,6 +102,7 @@ type PrometheusConfig struct {
 	Translation string
 	ScopeLabels bool   // default false
 	TargetInfo  bool   // default true
+	Runtime     bool   // also serve go_* and process_*; default false
 	WebConfig   string // path to a Prometheus web config file; empty = plain HTTP
 }
 

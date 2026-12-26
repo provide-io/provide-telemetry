@@ -122,6 +122,10 @@ api:
       kind: function
       required: true
       note: "Callback-reported non-monotonic sum."
+    - name: observable_group
+      kind: function
+      required: true
+      note: "One callback reporting several observable instruments from one snapshot; see prometheus_metrics.observable_groups."
 
   prometheus:
     - name: metrics_handler
@@ -136,6 +140,14 @@ api:
       kind: function
       required: true
       note: "Registers the health series with a registry the host owns; see prometheus_metrics.host_registry. Not exported by browser TypeScript. Go exports it from the otel module, Rust behind the prometheus-client feature."
+    - name: attach_prometheus_registry
+      kind: function
+      required: true
+      note: "Serves a registry the host owns from the SDK's own endpoint; see prometheus_metrics.attached_registries. Same availability as register_health_metrics."
+    - name: detach_prometheus_registry
+      kind: function
+      required: true
+      note: "Undoes attach_prometheus_registry."
 
   propagation:
     - name: extract_w3c_context
@@ -588,6 +600,11 @@ config_defaults:
       type: bool
       default: "false"
       description: "Also export the health metrics over OTLP as observable instruments."
+      applicability: [python, typescript, go, csharp, rust]
+    - env: PROVIDE_METRICS_PROMETHEUS_RUNTIME
+      type: bool
+      default: "false"
+      description: "Add the process and language runtime series (process_*, go_*, python_*, nodejs_*, dotnet_*) to the pull endpoint; see prometheus_metrics.runtime_series."
       applicability: [python, typescript, go, csharp, rust]
     - env: PROVIDE_METRICS_PROMETHEUS_WEB_CONFIG
       type: str
@@ -1321,6 +1338,37 @@ prometheus_metrics:
     - "Registration returns a handle whose unregister stops the callback; unregistering twice is a no-op."
     - "Like the synchronous instruments, an observable binds to the provider live at creation. Created before setup, or with no provider, its callback is never invoked and unregister is a no-op, so create observables after setup."
 
+  observable_groups:
+    description: >
+      Several observable instruments behind one callback, for a host whose
+      metrics all come from one snapshot of its state (what a client_golang
+      Collector with many Descs does). The host takes its lock or runs its query
+      once per collection instead of once per metric.
+    spelling:
+      python: "observable_group([ObservableSpec(name, kind, description, unit), ...], callback); callback() -> Mapping[str, Iterable[Observation]]"
+      typescript: "observableGroup([{ name, kind, description, unit }, ...], callback); callback() => Record<string, Iterable<Observation>> or a Promise of it"
+      go: "NewObservableGroup([]ObservableSpec{{Name, Kind, Description, Unit}, ...}, callback); callback(ctx) map[string][]Observation"
+      rust: "observable_group(vec![ObservableSpec::new(name, kind), ...], callback); callback() -> BTreeMap<String, Vec<Observation>>"
+      csharp: "ObservableGroup([new ObservableSpec(name, kind, description, unit), ...], callback); callback() -> IReadOnlyDictionary<string, IEnumerable<Observation>>"
+    kinds: [counter, gauge, up_down_counter]
+    rules:
+      - "The callback runs once per collection by one reader, and every instrument in the group reports from that one result, however many the group has. Two readers collecting at the same time each get a result of their own."
+      - "The result maps an instrument's name to its observations. A name the group did not declare is ignored, with one warning per group (event metrics.observable_group.unknown_instrument). A declared name that is missing reports nothing in that collection."
+      - "Each instrument follows observable_instruments: the same collection-time gates, no sampling or backpressure, a series not reported is absent from the next scrape, and a group created before setup is inert."
+      - "A callback that raises or panics contributes nothing to that collection, for any instrument of the group; one warning per group."
+      - "Returns one handle whose unregister stops the callback for the whole group; unregistering twice is a no-op."
+
+  attribute_limits:
+    - "Cardinality limits apply to every instrument by themselves: attributes given to a counter, gauge or histogram, and those an observable or group callback reports, go through guard_attributes before they reach OpenTelemetry. Nothing changes for a key with no registered limit."
+    - "A value over the limit is replaced with __overflow__; the measurement is still recorded. __overflow__ itself never takes up one of the key's values, so guarding attributes twice changes nothing."
+    - "A value that is not a string is counted by its string form and keeps its type unless it is replaced."
+    - "When the limits leave two observations of one collection with the same attributes, a counter's or up-down counter's are added up and the last of a gauge's is kept. OpenTelemetry SDKs differ on this, and one that keeps the last of a counter's would lose the rest."
+
+  exact_names:
+    - "A host that needs its metric names served exactly as written sets PROVIDE_METRICS_PROMETHEUS_TRANSLATION=NoTranslation. No unit, _total or _ratio suffix is added and nothing is collapsed, so a name moved from a Prometheus client keeps its series. Histograms still append _bucket, _sum and _count, as every client does."
+    - "Which names an instrument may have is OpenTelemetry's rule, not this setting's: some SDKs refuse a name that contains a colon or starts with an underscore, and Python's lowercases every name."
+    - "The setting covers the whole endpoint. It has no effect on OTLP, which always carries the instrument's own name and unit."
+
   histogram_boundaries:
     spelling:
       python: "histogram(name, ..., boundaries=[0.1, 1])"
@@ -1350,6 +1398,34 @@ prometheus_metrics:
       - "Registering the same names twice in one registry fails the way that client reports a duplicate."
       - "Only calling this needs the client library, which stays an optional dependency; .NET has none, so there it is a dependency of the OpenTelemetry package."
 
+  attached_registries:
+    description: >
+      The other direction from host_registry: the SDK's endpoint also serves a
+      registry the host owns, so a host can scrape one endpoint while it moves
+      its metrics over one at a time. The registry types are those of
+      host_registry.clients.
+    rules:
+      - "attach_prometheus_registry(registry) adds every family the registry gathers to metrics_handler(), render_prometheus() and the listener, after the SDK's own families, in the order attached. Each scrape reads the registry afresh. Names are served as the registry has them, without translation; for a scraper that did not negotiate UTF-8 names, a character the text format does not allow becomes _."
+      - "detach_prometheus_registry(registry) stops serving it. Attaching one twice, or detaching one that is not attached, is a no-op."
+      - "It does not depend on setup, and shutdown does not detach."
+      - "A family already served, by the SDK or by a registry attached earlier, is left out of the later one, with one warning per name (event metrics.prometheus.duplicate_family), so a scrape never carries a name twice."
+      - "While at least one registry is attached, a scrape that would answer 503 answers 200 with the attached registries' families alone: a host's own metrics never disappear because telemetry is off or failed to start."
+      - "A registry that fails to gather never fails the scrape: the rest is served, with one warning (event metrics.prometheus.registry_failed). What the client handed over before failing is served where it hands anything over (client_golang does)."
+      - "Values, labels and help survive. Exemplars and timestamps are not carried over, and a type the 0.0.4 text format does not have is served as gauge (info, stateset) or untyped (unknown). Go serves what client_golang gathers unchanged."
+
+  runtime_series:
+    rules:
+      - "With PROVIDE_METRICS_PROMETHEUS_RUNTIME=true the pull endpoint also serves the process and runtime series that the language's Prometheus client defines, under that client's own names, so existing dashboards keep working. They are pull only and never go to OTLP."
+      - "They follow the endpoint: served while the SDK's Prometheus reader is, and gone after shutdown."
+      - "They come after the SDK's families and before attached registries, so a host registry that carries the same collectors does not produce duplicates."
+      - "If the client library is not installed, setup logs one warning (event metrics.prometheus.runtime_unavailable) and goes on without them."
+    sources:
+      go: "client_golang collectors.NewGoCollector and collectors.NewProcessCollector"
+      python: "prometheus_client ProcessCollector, PlatformCollector and GCCollector"
+      typescript: "prom-client collectDefaultMetrics, on a registry of the SDK's own"
+      csharp: "prometheus-net DotNetStats"
+      rust: "the SDK itself, from /proc on Linux: process_cpu_seconds_total, process_start_time_seconds, process_resident_memory_bytes, process_virtual_memory_bytes, process_open_fds and process_max_fds. Other platforms serve none."
+
   translation:
     reference: "github.com/prometheus/otlptranslator v1.0.0 (MetricNamer and LabelNamer)"
     default: UnderscoreEscapingWithSuffixes
@@ -1375,7 +1451,7 @@ prometheus_metrics:
   handler:
     - "GET (and HEAD) only; other methods return 405."
     - "Content-Type starts with text/plain; version=0.0.4; charset=utf-8 unless the scraper negotiates another supported format. It may carry an escaping parameter (client_golang adds escaping=underscores)."
-    - "Before setup, after shutdown, with metrics disabled, or when the host owns the MeterProvider: 503 with a one-line text body naming the reason. Never an empty 200."
+    - "Before setup, after shutdown, with metrics disabled, or when the host owns the MeterProvider: 503 with a one-line text body naming the reason, unless a registry is attached (attached_registries). Without one, never an empty 200."
     - "Each request runs one collection: observable callbacks, then the health collector."
 
   listener:
@@ -1727,6 +1803,9 @@ language_overrides:
     - spec_name: observable_up_down_counter
       accepted_kinds: [type]
       note: "Go exports ObservableUpDownCounter as interface type; NewObservableUpDownCounter() is the constructor"
+    - spec_name: observable_group
+      accepted_kinds: [type]
+      note: "Go exports ObservableGroup as interface type; NewObservableGroup() is the constructor"
     - spec_name: logger
       accepted_kinds: [function]
       note: >-

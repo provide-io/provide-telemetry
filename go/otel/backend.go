@@ -278,6 +278,7 @@ func (b *_backend) ResetForTests() {
 	_weSetMeterGlobal = false
 	_weSetLoggerGlobal = false
 	_setPromState(_promNotSetUp, nil)
+	_resetAttached()
 	_newOTLPTraceExporter = _defaultOTLPTraceExporterFactory
 	_newOTLPMetricsExporter = _defaultOTLPMetricsExporterFactory
 	_newOTLPLogExporter = _defaultOTLPLogExporterFactory
@@ -341,6 +342,20 @@ func (b *_backend) NewCounter(name string, opts telemetry.InstrumentOptions) (te
 		return nil, false
 	}
 	return &_otelCounter{inner: counter}, true
+}
+
+// NewFloatCounter implements telemetry.FloatCounterBackend.
+func (b *_backend) NewFloatCounter(name string, opts telemetry.InstrumentOptions) (telemetry.FloatCounter, bool) {
+	provider := _effectiveMeterProvider()
+	if provider == nil {
+		return nil, false
+	}
+	counter, err := provider.Meter("provide.telemetry").Float64Counter(name,
+		otelmetric.WithDescription(opts.Description), otelmetric.WithUnit(opts.Unit))
+	if err != nil {
+		return nil, false
+	}
+	return &_otelFloatCounter{inner: counter}, true
 }
 
 func (b *_backend) NewGauge(name string, opts telemetry.InstrumentOptions) (telemetry.Gauge, bool) {

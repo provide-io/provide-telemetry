@@ -238,3 +238,28 @@ describe('cardinality — TTL prune boundary: < vs <= on seenAt (kills EqualityO
     vi.useRealTimers();
   });
 });
+
+describe('guardAttributes — idempotence and value types', () => {
+  it('__overflow__ never takes up a value, so guarding twice changes nothing', () => {
+    registerCardinalityLimit('route', { maxValues: 2, ttlSeconds: 60 });
+    expect(guardAttributes({ route: OVERFLOW_VALUE })).toEqual({ route: OVERFLOW_VALUE });
+    guardAttributes({ route: '/a' });
+    expect(guardAttributes({ route: '/b' })).toEqual({ route: '/b' });
+    const once = guardAttributes({ route: '/c' });
+    expect(guardAttributes(once)).toEqual({ route: OVERFLOW_VALUE });
+  });
+
+  it('counts a value by its string form and keeps its type', () => {
+    registerCardinalityLimit('code', { maxValues: 1, ttlSeconds: 60 });
+    expect(guardAttributes({ code: 200 })).toEqual({ code: 200 });
+    expect(guardAttributes({ code: '200' })).toEqual({ code: '200' });
+    expect(guardAttributes({ code: 404 })).toEqual({ code: OVERFLOW_VALUE });
+    expect(guardAttributes({ code: [200] })).toEqual({ code: [200] });
+  });
+
+  it('an undefined value is not counted', () => {
+    registerCardinalityLimit('zone', { maxValues: 1, ttlSeconds: 60 });
+    expect(guardAttributes({ zone: undefined })).toEqual({ zone: undefined });
+    expect(guardAttributes({ zone: 'a' })).toEqual({ zone: 'a' });
+  });
+});

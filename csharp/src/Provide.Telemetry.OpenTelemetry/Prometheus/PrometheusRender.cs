@@ -187,7 +187,7 @@ internal static class PrometheusRender
         return value.ToString(CultureInfo.InvariantCulture);
     }
 
-    private static string EscapeHelp(string text) => text.Replace("\\", "\\\\").Replace("\n", "\\n");
+    internal static string EscapeHelp(string text) => text.Replace("\\", "\\\\").Replace("\n", "\\n");
 
     /// <summary>Escape a label value or a quoted name: backslash, newline and double quote.</summary>
     private static string EscapeQuoted(string text) => EscapeHelp(text).Replace("\"", "\\\"");

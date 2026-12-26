@@ -88,6 +88,7 @@ Not every variable is read by every SDK. The tables below list the union; the
 | `PROVIDE_METRICS_PROMETHEUS_SCOPE_LABELS` | bool | `false` | Add otel_scope_name / otel_scope_version labels to every series. |
 | `PROVIDE_METRICS_PROMETHEUS_TARGET_INFO` | bool | `true` | Emit the target_info series carrying resource attributes. |
 | `PROVIDE_METRICS_HEALTH_OTLP` | bool | `false` | Also export the health metrics over OTLP as observable instruments. |
+| `PROVIDE_METRICS_PROMETHEUS_RUNTIME` | bool | `false` | Add process and language runtime series to the pull endpoint. See [Moving from a Prometheus client](#moving-from-a-prometheus-client). |
 | `PROVIDE_METRICS_PROMETHEUS_WEB_CONFIG` | str | `""` | Path to a Prometheus web config file (the --web.config.file format) enabling TLS and/or basic auth on the Tier 3 listener. Empty means plain HTTP, no auth. |
 <!-- END GENERATED CONFIG: metrics -->
 
@@ -443,6 +444,90 @@ provide_telemetry::register_health_metrics(&mut registry, "myapp_"); // promethe
 ```csharp
 PrometheusMetrics.RegisterHealthMetrics(registry, "myapp_"); // prometheus-net CollectorRegistry
 ```
+
+### Moving from a Prometheus client
+
+A host that already has metrics in its own Prometheus client registry can move
+them over one at a time, on one scrape endpoint and without renaming a series.
+
+**Serve both from one endpoint.** `attach_prometheus_registry(registry)` adds
+the host's registry to the SDK's handler, `render_prometheus()` and listener,
+after the SDK's own series:
+
+| Language | Call | Registry |
+|---|---|---|
+| Python | `attach_prometheus_registry(registry)` | `prometheus_client.CollectorRegistry` |
+| TypeScript | `attachPrometheusRegistry(registry)` from `@provide-io/telemetry/prometheus` | `prom-client` `Registry` |
+| Go | `otel.AttachPrometheusRegistry(prometheus.DefaultGatherer)` | any `client_golang` `Gatherer` |
+| Rust | `attach_prometheus_registry(registry)` (cargo feature `prometheus-client`) | `Arc<prometheus_client::registry::Registry>` |
+| C# | `PrometheusMetrics.AttachPrometheusRegistry(registry)` | `prometheus-net` `CollectorRegistry` |
+
+The matching `detach` call undoes it. A name served twice is a broken scrape, so
+a family the SDK already serves is left out of the host's part, and
+`metrics.prometheus.duplicate_family` is logged once: delete the old metric when
+you add the new one. The attached registry is served even before setup, after
+shutdown, or with metrics disabled, when the endpoint would otherwise answer
+503, so a host's own metrics do not depend on the SDK.
+
+In C#, attach a custom registry rather than `Metrics.DefaultRegistry` where you
+can: prometheus-net's default registry also republishes every .NET `Meter`, the
+SDK's included, under names of its own. `Metrics.SuppressDefaultMetrics` turns
+that off.
+
+**Keep the names.** By default a counter gains `_total` and a unit becomes a
+suffix. `PROVIDE_METRICS_PROMETHEUS_TRANSLATION=NoTranslation` serves every name
+exactly as it was written. It covers the whole endpoint and does not change OTLP.
+OpenTelemetry has the last word on which names an instrument may have: some of
+its SDKs refuse a name that contains a `:` or starts with `_`, and Python's
+lowercases every name.
+
+**Replace a custom collector.** Metrics computed from one snapshot of the host's
+state belong in an observable group: one callback, run once per collection,
+reports them all. A series it stops reporting disappears.
+
+```python
+from provide.telemetry import ObservableSpec, Observation, observable_group
+
+
+def report() -> dict[str, list[Observation]]:
+    vms = snapshot()  # one lock, one query
+    return {
+        "vm_count": [Observation(len(vms))],
+        "vm_cpu_seconds_total": [Observation(vm.cpu, {"vm": vm.name}) for vm in vms],
+    }
+
+
+observable_group([ObservableSpec("vm_count", "gauge"), ObservableSpec("vm_cpu_seconds_total", "counter")], report)
+```
+
+```go
+telemetry.NewObservableGroup([]telemetry.ObservableSpec{
+	{Name: "vm_count", Kind: telemetry.ObservableKindGauge},
+	{Name: "vm_cpu_seconds_total", Kind: telemetry.ObservableKindCounter},
+}, func(ctx context.Context) map[string][]telemetry.Observation {
+	vms := snapshot()
+	cpu := make([]telemetry.Observation, 0, len(vms))
+	for _, vm := range vms {
+		cpu = append(cpu, telemetry.Observation{Value: vm.CPU, Attrs: []slog.Attr{slog.String("vm", vm.Name)}})
+	}
+	return map[string][]telemetry.Observation{
+		"vm_count": {{Value: float64(len(vms))}}, "vm_cpu_seconds_total": cpu,
+	}
+})
+```
+
+It is `observableGroup` in TypeScript, `observable_group` in Rust and
+`ObservableGroup` in C#. Observables report counters and gauges; a histogram has
+to be recorded as it happens.
+
+**Keep the runtime series.** `PROVIDE_METRICS_PROMETHEUS_RUNTIME=true` serves the
+process and runtime series under the names the language's Prometheus client gives
+them (`go_*`, `python_*`, `nodejs_*`, `dotnet_*`, `process_*`). Python needs the
+`provide-telemetry[prometheus]` extra, TypeScript the `prom-client` package. Rust reads
+`process_*` from `/proc` itself, on Linux only.
+
+**Whole-number counters.** `Counter` takes integers in Go and C#. For fractional
+amounts use `NewFloatCounter` in Go or `FloatCounter` in C#.
 
 ## Resource Attributes
 

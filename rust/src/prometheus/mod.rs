@@ -13,17 +13,25 @@
 //! module needs OpenTelemetry: the reader is handed in as a collector closure,
 //! so without the `otel` feature the endpoint simply reports why it cannot serve.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::errors::TelemetryError;
 use crate::health::{get_health_snapshot, HealthSnapshot};
 
 #[cfg(feature = "prometheus-client")]
+mod attached;
+#[cfg(feature = "prometheus-client")]
 mod host_registry;
+#[cfg(feature = "prometheus-client")]
+mod openmetrics;
+#[cfg(feature = "prometheus-client")]
+pub use attached::{attach_prometheus_registry, detach_prometheus_registry};
 #[cfg(feature = "prometheus-client")]
 pub use host_registry::register_health_metrics;
 
 pub(crate) mod names;
+mod process;
 pub(crate) mod render;
 
 #[cfg(feature = "prometheus-listener")]
@@ -121,6 +129,7 @@ pub(crate) fn options_for(config: &crate::config::TelemetryConfig) -> RenderOpti
         strategy: p.translation.clone(),
         scope_labels: p.scope_labels,
         target_info: p.target_info,
+        runtime: p.runtime,
     }
 }
 
@@ -248,17 +257,77 @@ pub(crate) fn health_families(snapshot: &HealthSnapshot) -> Vec<Family> {
     families
 }
 
+/// Family names left out of a scrape as duplicates, each warned about once.
+static DUPLICATES: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+
+/// Count `name` as a duplicate; true the first time, when the one warning is logged.
+fn note_duplicate(name: &str) -> bool {
+    let duplicates = DUPLICATES.get_or_init(Mutex::default);
+    let first = crate::_lock::lock(duplicates).insert(name.to_string());
+    if first {
+        eprintln!("provide_telemetry: metrics.prometheus.duplicate_family name={name}");
+    }
+    first
+}
+
+/// Append `extra`, leaving out any family whose name is already served.
+fn append_new(families: &mut Vec<Family>, extra: Vec<Family>) {
+    let mut served: HashSet<String> = families.iter().map(|f| f.name.clone()).collect();
+    for family in extra {
+        if served.insert(family.name.clone()) {
+            families.push(family);
+        } else {
+            note_duplicate(&family.name);
+        }
+    }
+}
+
+/// What each attached registry serves, or `None` when none is attached.
+#[cfg_attr(not(feature = "prometheus-client"), allow(unused_variables))]
+fn attached_families(utf8: bool) -> Option<Vec<Vec<Family>>> {
+    #[cfg(feature = "prometheus-client")]
+    {
+        attached::gather(utf8)
+    }
+    #[cfg(not(feature = "prometheus-client"))]
+    {
+        None
+    }
+}
+
+/// Detach every registry and forget the duplicates warned about.
+pub(crate) fn reset_attached_for_tests() {
+    #[cfg(feature = "prometheus-client")]
+    attached::reset();
+    crate::_lock::lock(DUPLICATES.get_or_init(Mutex::default)).clear();
+}
+
 /// Run one collection and return `(body, content_type)` in the text format.
 ///
 /// `accept` is the scraper's Accept header, if any; it decides whether UTF-8
 /// names are allowed. Fails with the reason when there is nothing to serve:
 /// before setup, after shutdown, with metrics disabled, when the host owns the
-/// meter provider, or when the Prometheus reader was not selected.
+/// meter provider, or when the Prometheus reader was not selected. A registry
+/// attached with `attach_prometheus_registry` is something to serve on its own.
 pub fn render_prometheus(accept: Option<&str>) -> Result<(Vec<u8>, &'static str), TelemetryError> {
-    let (collector, options) = current().map_err(|status| TelemetryError::new(status.reason()))?;
     let utf8 = render::wants_utf8(accept);
-    let mut families = render::families_from(&collector(), &options, utf8);
-    families.extend(health_families(&get_health_snapshot()));
+    let ready = current();
+    let attached = attached_families(utf8);
+    let mut families = match ready {
+        Ok((collector, options)) => {
+            let mut families = render::families_from(&collector(), &options, utf8);
+            families.extend(health_families(&get_health_snapshot()));
+            if options.runtime && cfg!(target_os = "linux") {
+                append_new(&mut families, process::families());
+            }
+            families
+        }
+        Err(status) if attached.is_none() => return Err(TelemetryError::new(status.reason())),
+        Err(_) => Vec::new(),
+    };
+    for registry in attached.unwrap_or_default() {
+        append_new(&mut families, registry);
+    }
     let content_type = if utf8 {
         render::CONTENT_TYPE_UTF8
     } else {

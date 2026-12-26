@@ -19,6 +19,7 @@ fn options(strategy: &str) -> RenderOptions {
         strategy: strategy.to_string(),
         scope_labels: false,
         target_info: true,
+        runtime: false,
     }
 }
 
@@ -189,6 +190,7 @@ fn scope_labels_target_info_and_untranslatable_names() {
         strategy: "UnderscoreEscapingWithSuffixes".to_string(),
         scope_labels: true,
         target_info: true,
+        runtime: false,
     };
     let families = families_from(&view, &opts, false);
     let by_name = |name: &str| families.iter().find(|f| f.name == name).unwrap();
@@ -217,6 +219,7 @@ fn scope_labels_target_info_and_untranslatable_names() {
 
     let quiet = RenderOptions {
         target_info: false,
+        runtime: false,
         scope_labels: false,
         ..opts
     };

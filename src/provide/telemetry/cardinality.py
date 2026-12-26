@@ -125,16 +125,21 @@ def guard_attributes(attributes: dict[str, str]) -> dict[str, str]:
         if expired:
             with _lock:
                 _delete_expired(key, expired, now)
+        # Counted by string form, so a value of any type is guarded and an
+        # unreplaced one keeps its type.
+        text = str(value)
+        if text == OVERFLOW_VALUE:
+            continue  # already guarded; it must not take up one of the key's values
         with _lock:
             seen = _seen.setdefault(key, {})
             limit = _limits.get(key)
             if limit is None:
                 continue
-            if value in seen:
-                seen[value] = now  # pragma: no mutate — refresh TTL timestamp; exact value read back in prune tests
+            if text in seen:
+                seen[text] = now  # pragma: no mutate — refresh TTL timestamp; exact value read back in prune tests
                 continue
             if len(seen) >= limit.max_values:
                 guarded[key] = OVERFLOW_VALUE
                 continue
-            seen[value] = now  # pragma: no mutate — insert TTL timestamp; exact value read back in prune tests
+            seen[text] = now  # pragma: no mutate — insert TTL timestamp; exact value read back in prune tests
     return guarded

@@ -77,12 +77,16 @@ MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
     ),
     "provide.telemetry.metrics.observable": (
         "ObservableInstrument",
+        "ObservableSpec",
         "Observation",
         "observable_counter",
         "observable_gauge",
+        "observable_group",
         "observable_up_down_counter",
     ),
     "provide.telemetry.metrics.prometheus": (
+        "attach_prometheus_registry",
+        "detach_prometheus_registry",
         "metrics_handler",
         "register_health_metrics",
         "render_prometheus",

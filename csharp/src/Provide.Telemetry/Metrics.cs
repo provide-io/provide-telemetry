@@ -10,6 +10,23 @@ public interface ICounter
     long Value { get; }
 }
 
+/// <summary>A counter whose increments may be fractional, such as seconds of CPU time.</summary>
+public interface IFloatCounter
+{
+    void Add(double value, IReadOnlyDictionary<string, object?>? attributes = null);
+    double Value { get; }
+}
+
+/// <summary>A meter that supports <see cref="IFloatCounter"/>.</summary>
+/// <remarks>
+/// Separate from <see cref="IMeter"/> so a meter written against the original
+/// interface keeps compiling; without it, float counters are in-process only.
+/// </remarks>
+public interface IFloatCounterMeter
+{
+    IFloatCounter CreateFloatCounter(string name, string? description = null, string? unit = null);
+}
+
 public interface IGauge
 {
     void Set(double value, IReadOnlyDictionary<string, object?>? attributes = null);
@@ -59,6 +76,32 @@ public sealed class FallbackCounter : ICounter
         try
         {
             Interlocked.Add(ref _value, value);
+            Health.RecordEmitted(Signals.Metrics);
+        }
+        finally
+        {
+            admission.Release();
+        }
+    }
+}
+
+/// <summary>In-process float counter used when no backend meter is installed.</summary>
+public sealed class FallbackFloatCounter : IFloatCounter
+{
+    private readonly string _name;
+    private readonly AtomicDouble _value = new();
+
+    public FallbackFloatCounter(string name = "counter") => _name = name;
+
+    public double Value => _value.Read();
+
+    public void Add(double value, IReadOnlyDictionary<string, object?>? attributes = null)
+    {
+        var admission = SignalPipeline.Admit(Signals.Metrics, _name);
+        if (!admission.Admitted) return;
+        try
+        {
+            _value.Add(value);
             Health.RecordEmitted(Signals.Metrics);
         }
         finally
@@ -154,6 +197,12 @@ public static class Metrics
     public static ICounter Counter(string name, string? description = null, string? unit = null) =>
         GetMeter().CreateCounter(name, description, unit);
 
+    /// <summary>Create a counter whose increments may be fractional.</summary>
+    public static IFloatCounter FloatCounter(string name, string? description = null, string? unit = null) =>
+        GetMeter() is IFloatCounterMeter meter
+            ? meter.CreateFloatCounter(name, description, unit)
+            : new FallbackFloatCounter(name);
+
     public static IGauge Gauge(string name, string? description = null, string? unit = null) =>
         GetMeter().CreateGauge(name, description, unit);
 
@@ -212,4 +261,17 @@ public static class Metrics
         GetMeter() is IObservableMeter meter
             ? meter.CreateObservableUpDownCounter(name, callback, description, unit)
             : new ObservableInstrument(name, callback);
+
+    /// <summary>Register several observable instruments behind one callback.</summary>
+    /// <remarks>
+    /// The callback runs once per collection and every instrument reports from
+    /// that one result, for a host whose metrics come from one snapshot. It maps
+    /// an instrument's name to its observations; a missing name reports nothing.
+    /// Like the single observables, a group created before setup is inert.
+    /// </remarks>
+    public static ObservableInstrumentGroup ObservableGroup(
+        IReadOnlyList<ObservableSpec> specs, Func<IReadOnlyDictionary<string, IEnumerable<Observation>>> callback) =>
+        GetMeter() is IObservableGroupMeter meter
+            ? meter.CreateObservableGroup(specs, callback)
+            : new ObservableInstrumentGroup(specs, callback);
 }

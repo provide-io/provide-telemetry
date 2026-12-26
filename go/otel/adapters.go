@@ -73,6 +73,14 @@ func (c *_otelCounter) Add(ctx context.Context, value int64, attrs ...slog.Attr)
 	c.inner.Add(ctx, value, _addOptions(attrs)...)
 }
 
+type _otelFloatCounter struct {
+	inner otelmetric.Float64Counter
+}
+
+func (c *_otelFloatCounter) Add(ctx context.Context, value float64, attrs ...slog.Attr) {
+	c.inner.Add(ctx, value, _addOptions(attrs)...)
+}
+
 type _otelGauge struct {
 	inner otelmetric.Float64Gauge
 }

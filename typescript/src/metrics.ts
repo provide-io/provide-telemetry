@@ -20,6 +20,7 @@ import {
   type UpDownCounter,
   metrics,
 } from '@opentelemetry/api';
+import { guardAttributes } from './cardinality.js';
 import { _emittedField, _incrementHealth } from './health.js';
 import { shouldSample } from './sampling.js';
 import { tryAcquire, release } from './backpressure.js';
@@ -91,7 +92,7 @@ export class CounterInstrument {
         ids.trace_id && ids.span_id
           ? { ...attributes, trace_id: ids.trace_id, span_id: ids.span_id }
           : attributes;
-      this._inner.add(value, enriched);
+      this._inner.add(value, enriched && guardAttributes(enriched));
       this._value += value;
     } finally {
       release(ticket);
@@ -131,10 +132,12 @@ export class GaugeInstrument {
     if (!ticket) return;
     try {
       _incrementHealth(_emittedField('metrics'));
-      const key = _canonicalAttrsKey(attributes);
+      // The total is kept per series as exported, so overflowed ones share one.
+      const guarded = attributes && guardAttributes(attributes);
+      const key = _canonicalAttrsKey(guarded);
       const current = (this._values.get(key) ?? 0) + value;
       this._values.set(key, current);
-      this._inner.record(current, attributes);
+      this._inner.record(current, guarded);
       this._lastValue += value;
     } finally {
       release(ticket);
@@ -150,8 +153,9 @@ export class GaugeInstrument {
     if (!ticket) return;
     try {
       _incrementHealth(_emittedField('metrics'));
-      this._values.set(_canonicalAttrsKey(attributes), value);
-      this._inner.record(value, attributes);
+      const guarded = attributes && guardAttributes(attributes);
+      this._values.set(_canonicalAttrsKey(guarded), value);
+      this._inner.record(value, guarded);
       this._lastValue = value;
     } finally {
       release(ticket);
@@ -197,7 +201,7 @@ export class HistogramInstrument {
         ids.trace_id && ids.span_id
           ? { ...attributes, trace_id: ids.trace_id, span_id: ids.span_id }
           : attributes;
-      this._inner.record(value, enriched);
+      this._inner.record(value, enriched && guardAttributes(enriched));
       this._count += 1;
       this._total += value;
     } finally {

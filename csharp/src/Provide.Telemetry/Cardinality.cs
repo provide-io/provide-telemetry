@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-Comment: Part of provide-telemetry.
 
+using System.Collections;
+using System.Globalization;
 
 namespace Provide.Telemetry;
 
@@ -10,9 +12,10 @@ public static class Cardinality
     private const string Overflow = "__overflow__";
     private static readonly object Gate = new();
     private static readonly Dictionary<string, CardinalityLimit> Limits = new(StringComparer.Ordinal);
-    private static readonly Dictionary<string, HashSet<string>> Caches = new(StringComparer.Ordinal);
+    // Per limited key, the values seen and when each expires.
     private static readonly Dictionary<string, Dictionary<string, DateTimeOffset>> Expiry =
         new(StringComparer.Ordinal);
+    private static bool _limited;
 
     public static void RegisterCardinalityLimit(string key, CardinalityLimit limit)
     {
@@ -24,8 +27,8 @@ public static class Cardinality
                 TtlSeconds = Math.Max(1.0, limit.TtlSeconds),
             };
             Limits[key] = clamped;
-            Caches.Remove(key);
             Expiry.Remove(key);
+            Volatile.Write(ref _limited, true);
         }
     }
 
@@ -45,8 +48,8 @@ public static class Cardinality
         lock (Gate)
         {
             Limits.Clear();
-            Caches.Clear();
             Expiry.Clear();
+            Volatile.Write(ref _limited, false);
         }
     }
 
@@ -55,49 +58,52 @@ public static class Cardinality
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         lock (Gate)
         {
-            foreach (var (key, value) in attrs)
-            {
-                if (!Limits.TryGetValue(key, out var limit))
-                {
-                    result[key] = value;
-                    continue;
-                }
-                if (!Caches.TryGetValue(key, out var cache))
-                {
-                    cache = new HashSet<string>(StringComparer.Ordinal);
-                    Caches[key] = cache;
-                    Expiry[key] = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
-                }
-                PurgeExpired(key, cache);
-                if (cache.Contains(value))
-                {
-                    result[key] = value;
-                    continue;
-                }
-                if (cache.Count >= limit.MaxValues)
-                {
-                    result[key] = Overflow;
-                    continue;
-                }
-                cache.Add(value);
-                Expiry[key][value] = DateTimeOffset.UtcNow.AddSeconds(limit.TtlSeconds);
-                result[key] = value;
-            }
+            foreach (var (key, value) in attrs) result[key] = Admits(key, value) ? value : Overflow;
         }
         return result;
     }
 
-    internal static void Reset() => ClearCardinalityLimits();
-
-    private static void PurgeExpired(string key, HashSet<string> cache)
+    /// <summary>
+    /// Guard one attribute of a measurement. A value that is not a string counts
+    /// by its string form, and keeps its type unless it is replaced.
+    /// </summary>
+    internal static object? GuardValue(string key, object? value)
     {
-        if (!Expiry.TryGetValue(key, out var exp)) return;
-        var now = DateTimeOffset.UtcNow;
-        var stale = exp.Where(kv => kv.Value <= now).Select(kv => kv.Key).ToList();
-        foreach (var v in stale)
+        // Every tag of every measurement comes through here, and most
+        // applications register no limit, so they take no lock.
+        if (!Volatile.Read(ref _limited)) return value;
+        lock (Gate)
         {
-            cache.Remove(v);
-            exp.Remove(v);
+            return !Limits.ContainsKey(key) || Admits(key, Text(value)) ? value : Overflow;
         }
     }
+
+    /// <summary>The culture-invariant string form of a value; a sequence is its elements', not its type name.</summary>
+    internal static string Text(object? value) => value is IEnumerable items and not string
+        ? string.Join(',', items.Cast<object?>().Select(Text))
+        : Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
+
+    /// <summary>Whether the value may pass, taking one of the key's places if it is new. Call under the gate.</summary>
+    private static bool Admits(string key, string value)
+    {
+        if (!Limits.TryGetValue(key, out var limit)) return true;
+        // Already replaced once: it must not take a real value's place.
+        if (value == Overflow) return false;
+        if (!Expiry.TryGetValue(key, out var seen))
+        {
+            Expiry[key] = seen = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
+        }
+        var now = DateTimeOffset.UtcNow;
+        if (seen.TryGetValue(value, out var until) && until > now) return true;
+        // Expired values matter only when one of their places is needed.
+        if (seen.Count >= limit.MaxValues)
+        {
+            foreach (var stale in seen.Where(kv => kv.Value <= now).ToList()) seen.Remove(stale.Key);
+            if (seen.Count >= limit.MaxValues) return false;
+        }
+        seen[value] = now.AddSeconds(limit.TtlSeconds);
+        return true;
+    }
+
+    internal static void Reset() => ClearCardinalityLimits();
 }

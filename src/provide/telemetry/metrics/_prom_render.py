@@ -46,7 +46,7 @@ class Family:
     """One metric family: a translated name, a Prometheus type and its samples."""
 
     name: str
-    kind: str  # counter | gauge | histogram
+    kind: str  # counter | gauge | histogram, and summary | untyped from a host registry
     help: str = ""
     samples: list[tuple[str, dict[str, str], float]] = field(default_factory=list)  # (suffix, labels, value)
 

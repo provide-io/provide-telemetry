@@ -44,6 +44,8 @@
 // ## Metrics
 //   - [GetMeter] — return the OTel meter (nil when OTel is unavailable)
 //   - [NewCounter] / [NewGauge] / [NewHistogram] — idiomatic Go constructors
+//   - [NewFloatCounter] — a counter that takes fractional amounts
+//   - [NewObservableGroup] — several observables from one callback
 //     (spec names counter/gauge/histogram; Go convention uses New prefix)
 //
 // ## Propagation

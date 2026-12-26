@@ -281,13 +281,18 @@ pub(crate) fn meter_provider_installed() -> bool {
     crate::_lock::lock(meter_provider_slot()).is_some()
 }
 
+/// Attributes as OTel takes them, with the cardinality limits applied.
 fn attrs_to_kvs(attrs: Option<&BTreeMap<String, String>>) -> Vec<KeyValue> {
     match attrs {
         None => Vec::new(),
-        Some(attrs) => attrs
-            .iter()
-            .map(|(key, value)| KeyValue::new(key.clone(), value.clone()))
-            .collect(),
+        Some(attrs) => {
+            let mut attrs = attrs.clone();
+            crate::cardinality::guard_in_place(attrs.iter_mut());
+            attrs
+                .into_iter()
+                .map(|(key, value)| KeyValue::new(key, value))
+                .collect()
+        }
     }
 }
 

@@ -47,6 +47,8 @@ pub struct PrometheusConfig {
     pub translation: String,
     pub scope_labels: bool,
     pub target_info: bool,
+    /// Also serve the `process_*` series (Linux only).
+    pub runtime: bool,
     /// Path to a Prometheus web config file; empty means plain HTTP, no auth.
     pub web_config: String,
 }
@@ -61,6 +63,7 @@ impl Default for PrometheusConfig {
             translation: DEFAULT_TRANSLATION.to_string(),
             scope_labels: false,
             target_info: true,
+            runtime: false,
             web_config: String::new(),
         }
     }
@@ -219,6 +222,7 @@ pub(crate) struct RawPrometheus<'a> {
     pub translation: Option<&'a str>,
     pub scope_labels: bool,
     pub target_info: bool,
+    pub runtime: bool,
     pub web_config: Option<&'a str>,
 }
 
@@ -232,6 +236,7 @@ impl RawPrometheus<'_> {
             translation: env_str(self.translation, DEFAULT_TRANSLATION),
             scope_labels: self.scope_labels,
             target_info: self.target_info,
+            runtime: self.runtime,
             web_config: env_str(self.web_config, ""),
         };
         config.validate()?;

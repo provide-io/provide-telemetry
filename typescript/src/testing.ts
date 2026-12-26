@@ -22,6 +22,7 @@ import { _resetReservedWarningsForTests } from './reserved-fields.js';
 import { _resetOtelLogProviderForTests } from './otel-logs.js';
 import { _resetTraceContext } from './tracing.js';
 import { _resetRuntimeForTests } from './runtime.js';
+import { _resetAttachedForTests } from './prom-attached.js';
 import { _resetPullForTests } from './prom-pull.js';
 import { _resetExporterWarningsForTests } from './config-prometheus.js';
 import { _resetTlsChecksForTests } from './otlp-tls.js';
@@ -53,6 +54,7 @@ export function resetTelemetryState(): void {
   _resetOtelLogProviderForTests();
   _resetRuntimeForTests();
   _resetPullForTests();
+  _resetAttachedForTests();
   _resetExporterWarningsForTests();
   _resetTlsChecksForTests();
 }

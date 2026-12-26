@@ -20,6 +20,11 @@ import { TelemetryError } from './exceptions.js';
 import { getHealthSnapshot, type HealthSnapshot } from './health.js';
 import { _clearObserved, _retainObserved } from './metrics-observable.js';
 import {
+  _attachedRegistries,
+  addRegistryFamilies,
+  type PrometheusRegistry,
+} from './prom-attached.js';
+import {
   CONTENT_TYPE_TEXT,
   CONTENT_TYPE_UTF8,
   family,
@@ -84,6 +89,8 @@ export interface SdkMetricsModule {
 interface Serving {
   reader: PullReader;
   options: Omit<RenderOptions, 'utf8'>;
+  /** The PROVIDE_METRICS_PROMETHEUS_RUNTIME series, if asked for. */
+  runtime?: PrometheusRegistry;
 }
 
 let _status: PullStatus = NOT_SET_UP;
@@ -97,9 +104,13 @@ export function setPullStatus(status: Exclude<PullStatus, typeof READY>): void {
 }
 
 /** Record that reader, attached to the installed provider, can serve. */
-export function markPullReady(reader: PullReader, options: Omit<RenderOptions, 'utf8'>): void {
+export function markPullReady(
+  reader: PullReader,
+  options: Omit<RenderOptions, 'utf8'>,
+  runtime?: PrometheusRegistry,
+): void {
   _status = READY;
-  _serving = { reader, options };
+  _serving = { reader, options, runtime };
 }
 
 export function getPullStatus(): PullStatus {
@@ -231,19 +242,12 @@ export interface PrometheusResponseBody {
   contentType: string;
 }
 
-/**
- * Run one collection and return its body and content type in the text format.
- *
- * accept is the scraper's Accept header, if any; it decides whether UTF-8
- * names are allowed. Rejects with a TelemetryError naming the reason when
- * there is nothing to serve.
- */
-export async function renderPrometheus(accept?: string): Promise<PrometheusResponseBody> {
+/** What the SDK itself serves; rejects with a TelemetryError when that is nothing. */
+async function sdkFamilies(utf8: boolean): Promise<Family[]> {
   const serving = _serving;
   if (serving === null) {
     throw new TelemetryError(REASONS[_status as Exclude<PullStatus, typeof READY>]);
   }
-  const utf8 = wantsUtf8(accept);
   const collected = (await serving.reader.collect()).resourceMetrics as
     ResourceMetricsLike | undefined;
   _retainObserved(collected);
@@ -251,6 +255,29 @@ export async function renderPrometheus(accept?: string): Promise<PrometheusRespo
     ...familiesFrom(collected, { ...serving.options, utf8 }),
     ...healthFamilies(getHealthSnapshot()),
   ];
+  if (serving.runtime) await addRegistryFamilies(families, [serving.runtime]);
+  return families;
+}
+
+/**
+ * Run one collection and return its body and content type in the text format.
+ *
+ * accept is the scraper's Accept header, if any; it decides whether UTF-8
+ * names are allowed. The families of the attached registries follow the SDK's.
+ * Rejects with a TelemetryError naming the reason when there is nothing to
+ * serve, which is never the case while a registry is attached.
+ */
+export async function renderPrometheus(accept?: string): Promise<PrometheusResponseBody> {
+  const utf8 = wantsUtf8(accept);
+  const attached = _attachedRegistries();
+  let families: Family[] = [];
+  try {
+    families = await sdkFamilies(utf8);
+  } catch (err) {
+    // The host's own metrics do not disappear because the SDK's are missing.
+    if (attached.length === 0) throw err;
+  }
+  await addRegistryFamilies(families, attached);
   return { body: render(families), contentType: utf8 ? CONTENT_TYPE_UTF8 : CONTENT_TYPE_TEXT };
 }
 

@@ -90,7 +90,8 @@ internal sealed class OtelSpan : ISpan
     }
 }
 
-internal sealed class OtelMeter : IMeter, IObservableMeter, IBoundariesMeter
+internal sealed class OtelMeter :
+    IMeter, IObservableMeter, IBoundariesMeter, IObservableGroupMeter, IFloatCounterMeter
 {
     private readonly Meter _meter;
     public OtelMeter(Meter meter) => _meter = meter;
@@ -99,6 +100,9 @@ internal sealed class OtelMeter : IMeter, IObservableMeter, IBoundariesMeter
     // (OTLP, and Prometheus' unit-suffixed names behind it) sees them.
     public ICounter CreateCounter(string name, string? description = null, string? unit = null) =>
         new OtelCounter(_meter.CreateCounter<long>(name, unit, description), name);
+
+    public IFloatCounter CreateFloatCounter(string name, string? description = null, string? unit = null) =>
+        new OtelFloatCounter(_meter.CreateCounter<double>(name, unit, description), name);
 
     public IGauge CreateGauge(string name, string? description = null, string? unit = null) =>
         new OtelGauge(_meter.CreateGauge<double>(name, unit, description), name);
@@ -119,17 +123,35 @@ internal sealed class OtelMeter : IMeter, IObservableMeter, IBoundariesMeter
     public ObservableInstrument CreateObservableCounter(
         string name, Func<IEnumerable<Observation>> callback, string? description = null, string? unit = null) =>
         Register(new ObservableInstrument(name, callback),
-            h => _meter.CreateObservableCounter(name, () => Measurements(h), unit, description));
+            h => _meter.CreateObservableCounter(name, () => Totals(h.Collect()), unit, description));
 
     public ObservableInstrument CreateObservableGauge(
         string name, Func<IEnumerable<Observation>> callback, string? description = null, string? unit = null) =>
         Register(new ObservableInstrument(name, callback),
-            h => _meter.CreateObservableGauge(name, () => Measurements(h), unit, description));
+            h => _meter.CreateObservableGauge(name, () => Measurements(h.Collect()), unit, description));
 
     public ObservableInstrument CreateObservableUpDownCounter(
         string name, Func<IEnumerable<Observation>> callback, string? description = null, string? unit = null) =>
         Register(new ObservableInstrument(name, callback),
-            h => _meter.CreateObservableUpDownCounter(name, () => Measurements(h), unit, description));
+            h => _meter.CreateObservableUpDownCounter(name, () => Totals(h.Collect()), unit, description));
+
+    public ObservableInstrumentGroup CreateObservableGroup(
+        IReadOnlyList<ObservableSpec> specs, Func<IReadOnlyDictionary<string, IEnumerable<Observation>>> callback)
+    {
+        var group = new ObservableInstrumentGroup(specs, callback);
+        for (var i = 0; i < group.Specs.Count; i++)
+        {
+            var index = i;
+            var (name, kind, description, unit) = group.Specs[i];
+            IEnumerable<Measurement<double>> Sum() => Totals(group.Collect(index));
+            IEnumerable<Measurement<double>> Last() => Measurements(group.Collect(index));
+            if (kind == ObservableKind.Counter) _meter.CreateObservableCounter(name, Sum, unit, description);
+            else if (kind == ObservableKind.Gauge) _meter.CreateObservableGauge(name, Last, unit, description);
+            else _meter.CreateObservableUpDownCounter(name, Sum, unit, description);
+        }
+        group.Attach();
+        return group;
+    }
 
     private static ObservableInstrument Register(ObservableInstrument handle, Action<ObservableInstrument> create)
     {
@@ -138,8 +160,23 @@ internal sealed class OtelMeter : IMeter, IObservableMeter, IBoundariesMeter
         return handle;
     }
 
-    internal static IEnumerable<Measurement<double>> Measurements(ObservableInstrument handle) =>
-        handle.Collect().Select(o => new Measurement<double>(o.Value, OtelTagHelper.ToTagList(o.Attributes))).ToList();
+    private static List<Measurement<double>> Measurements(IReadOnlyList<Observation> observations) =>
+        observations.Select(o => new Measurement<double>(o.Value, OtelTagHelper.ToTagList(o.Attributes))).ToList();
+
+    /// <summary>
+    /// The measurements of a counter or up-down counter, one per series: those
+    /// the cardinality limits turned into the same one are added up, as
+    /// OpenTelemetry would keep only the last.
+    /// </summary>
+    private static List<Measurement<double>> Totals(IReadOnlyList<Observation> observations) =>
+        Measurements(observations)
+            .GroupBy(m => SeriesKey(m.Tags), StringComparer.Ordinal)
+            .Select(series => new Measurement<double>(series.Sum(m => m.Value), series.First().Tags))
+            .ToList();
+
+    private static string SeriesKey(ReadOnlySpan<KeyValuePair<string, object?>> tags) =>
+        string.Join('\n', tags.ToArray().OrderBy(t => t.Key, StringComparer.Ordinal)
+            .Select(t => $"{t.Key}\0{t.Value?.GetType()}\0{Cardinality.Text(t.Value)}"));
 }
 
 internal sealed class OtelCounter : ICounter
@@ -167,6 +204,37 @@ internal sealed class OtelCounter : ICounter
         {
             _counter.Add(value, OtelTagHelper.ToTagList(attributes));
             Interlocked.Add(ref _value, value);
+            Health.RecordEmitted(Signals.Metrics);
+        }
+        finally
+        {
+            admission.Release();
+        }
+    }
+}
+
+internal sealed class OtelFloatCounter : IFloatCounter
+{
+    private readonly Counter<double> _counter;
+    private readonly string _name;
+    private readonly AtomicDouble _value = new();
+
+    public OtelFloatCounter(Counter<double> counter, string name)
+    {
+        _counter = counter;
+        _name = name;
+    }
+
+    public double Value => _value.Read();
+
+    public void Add(double value, IReadOnlyDictionary<string, object?>? attributes = null)
+    {
+        var admission = SignalPipeline.Admit(Signals.Metrics, _name);
+        if (!admission.Admitted) return;
+        try
+        {
+            _counter.Add(value, OtelTagHelper.ToTagList(attributes));
+            _value.Add(value);
             Health.RecordEmitted(Signals.Metrics);
         }
         finally
@@ -243,11 +311,12 @@ internal sealed class OtelHistogram : IHistogram
 
 internal static class OtelTagHelper
 {
+    /// <summary>The attributes of one measurement, with the registered cardinality limits applied.</summary>
     internal static TagList ToTagList(IReadOnlyDictionary<string, object?>? attributes)
     {
         var tags = new TagList();
         if (attributes is null) return tags;
-        foreach (var (key, value) in attributes) tags.Add(key, value);
+        foreach (var (key, value) in attributes) tags.Add(key, Cardinality.GuardValue(key, value));
         return tags;
     }
 }

@@ -106,6 +106,8 @@ public sealed class PrometheusConfig
     public string Translation { get; set; } = PrometheusSettings.DefaultTranslation;
     public bool ScopeLabels { get; set; }
     public bool TargetInfo { get; set; } = true;
+    /// <summary>Also serve prometheus-net's process and .NET runtime series.</summary>
+    public bool Runtime { get; set; }
     /// <summary>Path to a Prometheus web config file; empty means plain HTTP, no auth.</summary>
     public string WebConfig { get; set; } = "";
 

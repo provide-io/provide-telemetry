@@ -60,6 +60,20 @@ which OpenTelemetry releases they work with.
   `client_golang`, `prometheus-client` (Rust, behind the `prometheus-client`
   feature) or `prometheus-net` registry, with an optional name prefix. A host
   that brings its own `MeterProvider` could not see them before. (#99)
+- **One endpoint while a host moves off its Prometheus client, in all five
+  languages.** `attach_prometheus_registry(registry)` serves the host's registry
+  from the SDK's own handler and listener, even while the SDK has nothing to
+  serve. A name served by both appears once. (#99)
+- **Observable groups, in all five languages.** `observable_group(instruments,
+  callback)` reports many metrics from one callback that runs once per
+  collection, as a custom Prometheus collector does. (#99)
+- **Process and runtime series on the pull endpoint.**
+  `PROVIDE_METRICS_PROMETHEUS_RUNTIME=true` adds the ones the language's
+  Prometheus client defines (`go_*`, `python_*`, `nodejs_*`, `dotnet_*`,
+  `process_*`); Rust serves `process_*` on Linux. Python's
+  `provide-telemetry[prometheus]` extra now includes `prometheus-client`. (#99)
+- **Go and C#: counters that take fractional amounts.** `NewFloatCounter` and
+  `FloatCounter`; the existing counters take whole numbers. (#99)
 - **Go: `LogDepth` names the caller of a logging adapter.** With
   `PROVIDE_LOG_INCLUDE_CALLER` on, a record's `filename` and `lineno` come from
   the slog record's program counter. A host that bridges another logging API
@@ -81,6 +95,11 @@ which OpenTelemetry releases they work with.
   **If you relied on the built-in retries, set `PROVIDE_EXPORTER_LOGS_RETRIES`,
   `PROVIDE_EXPORTER_TRACES_RETRIES` and `PROVIDE_EXPORTER_METRICS_RETRIES`:**
   at 0, a batch that meets one transient error is dropped and counted.
+- **Cardinality limits apply to every instrument by themselves, in all five
+  languages.** Before, only Python's counters, gauges and histograms applied
+  them, and the other SDKs left it to the caller to run `guard_attributes`. If you
+  registered a limit without calling it, values over the limit are now reported
+  as `__overflow__`. (#99)
 - **Go: OpenTelemetry Go 1.48.**
 - **C#: OpenTelemetry 1.22 and Microsoft.Extensions 11.0.1.** The target
   framework is still `net10.0`.

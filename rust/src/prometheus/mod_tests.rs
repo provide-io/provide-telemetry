@@ -225,6 +225,7 @@ fn handler_serves_get_and_head_and_refuses_other_methods() {
             strategy: "NoUTF8EscapingWithSuffixes".to_string(),
             scope_labels: false,
             target_info: true,
+            runtime: false,
         },
     );
 
@@ -310,12 +311,14 @@ fn options_follow_the_config() {
     config.metrics.prometheus.translation = "NoTranslation".to_string();
     config.metrics.prometheus.scope_labels = true;
     config.metrics.prometheus.target_info = false;
+    config.metrics.prometheus.runtime = true;
     assert_eq!(
         options_for(&config),
         RenderOptions {
             strategy: "NoTranslation".to_string(),
             scope_labels: true,
             target_info: false,
+            runtime: true,
         }
     );
 }
@@ -337,4 +340,43 @@ fn health_metric_names_are_recognised() {
     }
     assert!(!is_health_metric("provide_telemetry_other_total"));
     assert!(!is_health_metric("jobs_done_total"));
+}
+
+#[test]
+fn runtime_series_are_served_on_request_by_a_ready_endpoint_only() {
+    let _guard = acquire_test_state_lock();
+    let ready = |runtime| {
+        mark_ready(
+            Arc::new(fake_collection),
+            RenderOptions {
+                strategy: "UnderscoreEscapingWithSuffixes".to_string(),
+                scope_labels: false,
+                target_info: true,
+                runtime,
+            },
+        );
+        String::from_utf8(render_prometheus(None).unwrap().0).unwrap()
+    };
+    assert!(!ready(false).contains("process_"));
+    let served = ready(true).contains("\nprocess_cpu_seconds_total ");
+    assert_eq!(served, cfg!(target_os = "linux"));
+    set_status(Status::ShutDown);
+    assert_eq!(metrics_handler("GET", None).status, 503);
+    set_status(Status::NotSetUp);
+}
+
+#[test]
+fn a_family_already_served_is_left_out() {
+    let family = |name: &str, value| {
+        let mut family = Family::new(name, PromType::Gauge, "");
+        family.push(Vec::new(), value);
+        family
+    };
+    let mut families = vec![family("dup.a", 1.0)];
+    append_new(
+        &mut families,
+        vec![family("b", 2.0), family("dup.a", 3.0), family("b", 4.0)],
+    );
+    assert_eq!(families, vec![family("dup.a", 1.0), family("b", 2.0)]);
+    assert!(!note_duplicate("dup.a"));
 }
