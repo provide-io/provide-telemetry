@@ -96,27 +96,24 @@ internal static class Endpoints
     /// </summary>
     private static void ValidateShape(string target, string endpoint)
     {
-        var schemeEnd = target.IndexOf("://", StringComparison.Ordinal);
-        if (schemeEnd < 0) throw Invalid(endpoint);
-        var scheme = target[..schemeEnd];
-        if (!scheme.Equals("http", StringComparison.OrdinalIgnoreCase)
-            && !scheme.Equals("https", StringComparison.OrdinalIgnoreCase))
+        if (!target.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            && !target.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
         {
             throw Invalid(endpoint);
         }
 
-        var rest = target[(schemeEnd + 3)..];
-        var authorityEnd = rest.IndexOfAny(AuthorityTerminators);
-        var authority = authorityEnd < 0 ? rest : rest[..authorityEnd];
-        var at = authority.LastIndexOf('@');
-        var hostPort = at < 0 ? authority : authority[(at + 1)..];
+        var rest = target[(target.IndexOf("://", StringComparison.Ordinal) + 3)..];
+        var authority = rest.Split(AuthorityTerminators)[0];
+        // LastIndexOf is -1 when there is no userinfo, which slices from 0.
+        var hostPort = authority[(authority.LastIndexOf('@') + 1)..];
+        // Not left to Uri.TryCreate, which takes "http://u@[::1]x@" for the host
+        // [::1] although nothing follows the last '@'.
+        if (hostPort.Length == 0 || hostPort[0] == ':') throw Invalid(endpoint);
 
         // Only a colon after the closing bracket can be a port separator; the
         // ones inside "[::1]" are the address itself.
         var afterBracket = hostPort[(hostPort.LastIndexOf(']') + 1)..];
         var colon = afterBracket.LastIndexOf(':');
-        var hostLength = colon < 0 ? hostPort.Length : hostPort.Length - (afterBracket.Length - colon);
-        if (hostLength == 0) throw Invalid(endpoint);
         if (colon < 0) return;
 
         var port = afterBracket[(colon + 1)..];
@@ -136,12 +133,22 @@ internal static class Endpoints
     /// Deduplicated case-insensitively because <c>OtlpExportClient</c> throws
     /// <see cref="ArgumentException"/> on a repeated header name, which would
     /// turn a duplicated key in the caller's config into a setup failure.
+    /// <para>
+    /// Values are percent-encoded because the exporter splits this string on
+    /// commas and then percent-decodes each value (OpenTelemetry 1.21 and
+    /// later; earlier versions decoded before splitting, which no encoding
+    /// could survive). Unencoded, a value containing a comma was cut at it and
+    /// the remainder read as another header, and a literal <c>%41</c> was
+    /// sent as <c>A</c>. Encoding makes the decode an exact round trip, so the
+    /// value on the wire is the value in the config — as it is in the SDKs
+    /// that pass their exporter a map.
+    /// </para>
     /// </remarks>
     internal static string FormatHeaders(IReadOnlyDictionary<string, string> headers)
     {
         if (headers.Count == 0) return "";
         var deduplicated = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (key, value) in headers) deduplicated[key] = value;
-        return string.Join(",", deduplicated.Select(kv => $"{kv.Key}={kv.Value}"));
+        return string.Join(",", deduplicated.Select(kv => $"{kv.Key}={Uri.EscapeDataString(kv.Value)}"));
     }
 }

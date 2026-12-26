@@ -13,6 +13,7 @@ from typing import Any
 
 from provide.telemetry import _otel
 from provide.telemetry._endpoint import validate_otlp_endpoint
+from provide.telemetry._otlp_session import single_attempt_session
 from provide.telemetry._otlp_tls import tls_ready
 from provide.telemetry._resource import build_resource
 from provide.telemetry.config import TelemetryConfig
@@ -136,7 +137,8 @@ def setup_metrics(config: TelemetryConfig) -> None:
             lambda: exporter_cls(
                 endpoint=validate_otlp_endpoint(config.metrics.otlp_endpoint),
                 headers=config.metrics.otlp_headers,
-                timeout=config.exporter.metrics_timeout_seconds,
+                timeout=config.exporter.metrics_timeout_seconds or None,
+                session=single_attempt_session("metrics"),
             ),
         )
         if raw_exporter is None:

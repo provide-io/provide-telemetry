@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import logging
-import warnings
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -109,16 +108,17 @@ def test_load_otel_logs_components_success(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(core_mod, "_has_otel_logs", lambda: True)
 
     logs_api_mod = object()
-    sdk_logs_mod = SimpleNamespace(LoggingHandler=object())
+    sdk_logs_mod = object()
     sdk_logs_export_mod = object()
     resource_cls = SimpleNamespace(Resource=object())
     exporter_cls = SimpleNamespace(OTLPLogExporter=object())
     mapping: dict[str, object] = {
-        "opentelemetry._logs": logs_api_mod,
-        "opentelemetry.sdk._logs": sdk_logs_mod,
-        "opentelemetry.sdk._logs.export": sdk_logs_export_mod,
+        "opentelemetry.logs": logs_api_mod,
+        "opentelemetry.sdk.logs": sdk_logs_mod,
+        "opentelemetry.sdk.logs.export": sdk_logs_export_mod,
         "opentelemetry.sdk.resources": resource_cls,
-        "opentelemetry.exporter.otlp.proto.http._log_exporter": exporter_cls,
+        "opentelemetry.exporter.otlp.proto.http.log_exporter": exporter_cls,
+        "opentelemetry.instrumentation.logging.handler": SimpleNamespace(LoggingHandler=object()),
     }
 
     def _import(name: str) -> object:
@@ -174,8 +174,6 @@ def test_build_handlers_with_otel_endpoint(monkeypatch: pytest.MonkeyPatch) -> N
         }
     )
 
-    monkeypatch.setattr(core_mod, "_load_instrumentation_logging_handler", lambda: None)
-
     class _Resource:
         @staticmethod
         def create(values: dict[str, str]) -> dict[str, str]:
@@ -193,7 +191,7 @@ def test_build_handlers_with_otel_endpoint(monkeypatch: pytest.MonkeyPatch) -> N
             return None
 
     class _Exporter:
-        def __init__(self, endpoint: str, headers: dict[str, str], timeout: float) -> None:
+        def __init__(self, endpoint: str, headers: dict[str, str], timeout: float, session: object) -> None:
             self.endpoint = endpoint
             self.headers = headers
             self.timeout = timeout
@@ -203,9 +201,11 @@ def test_build_handlers_with_otel_endpoint(monkeypatch: pytest.MonkeyPatch) -> N
             self.exporter = exporter
 
     class _LoggingHandler(logging.Handler):
-        def __init__(self, level: int, logger_provider: _Provider) -> None:
+        def __init__(self, level: int, logger_provider: _Provider, log_code_attributes: bool) -> None:
             super().__init__(level=level)
             self.logger_provider = logger_provider
+
+    monkeypatch.setattr(core_mod, "_load_instrumentation_logging_handler", lambda: _LoggingHandler)
 
     calls: dict[str, object] = {}
 
@@ -217,7 +217,7 @@ def test_build_handlers_with_otel_endpoint(monkeypatch: pytest.MonkeyPatch) -> N
         "_load_otel_logs_components",
         lambda: (
             SimpleNamespace(set_logger_provider=_set_logger_provider),
-            SimpleNamespace(LoggerProvider=_Provider, LoggingHandler=_LoggingHandler),
+            SimpleNamespace(LoggerProvider=_Provider),
             SimpleNamespace(BatchLogRecordProcessor=_BatchProcessor),
             _Resource,
             _Exporter,
@@ -279,7 +279,7 @@ def test_build_handlers_prefers_instrumentation_handler(monkeypatch: pytest.Monk
             return None
 
     class _Exporter:
-        def __init__(self, endpoint: str, headers: dict[str, str], timeout: float) -> None:
+        def __init__(self, endpoint: str, headers: dict[str, str], timeout: float, session: object) -> None:
             self.endpoint = endpoint
             self.headers = headers
             self.timeout = timeout
@@ -312,7 +312,7 @@ def test_build_handlers_prefers_instrumentation_handler(monkeypatch: pytest.Monk
         "_load_otel_logs_components",
         lambda: (
             SimpleNamespace(set_logger_provider=_set_logger_provider),
-            SimpleNamespace(LoggerProvider=_Provider, LoggingHandler=object()),
+            SimpleNamespace(LoggerProvider=_Provider),
             SimpleNamespace(BatchLogRecordProcessor=_BatchProcessor),
             _Resource,
             _Exporter,
@@ -334,69 +334,6 @@ def test_build_handlers_prefers_instrumentation_handler(monkeypatch: pytest.Monk
     assert isinstance(exporter, ResilientExporter)
     assert isinstance(exporter._inner, _Exporter)
     assert exporter._inner.timeout == 10.0
-
-
-@pytest.mark.otel
-def test_build_handlers_filters_deprecation_warnings(monkeypatch: pytest.MonkeyPatch) -> None:
-    cfg = TelemetryConfig.from_env(
-        {
-            "PROVIDE_TELEMETRY_SERVICE_NAME": "svc",
-            "PROVIDE_TELEMETRY_VERSION": "1.0.0",
-            "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "http://logs",
-        }
-    )
-
-    class _Resource:
-        @staticmethod
-        def create(values: dict[str, str]) -> dict[str, str]:
-            return values
-
-    class _Provider:
-        def __init__(self, resource: dict[str, str]) -> None:
-            self.resource = resource
-            self.processors: list[object] = []
-
-        def add_log_record_processor(self, proc: object) -> None:
-            self.processors.append(proc)
-
-    class _Exporter:
-        def __init__(self, endpoint: str, headers: dict[str, str], timeout: float) -> None:
-            self.endpoint = endpoint
-            self.headers = headers
-            self.timeout = timeout
-
-    class _BatchProcessor:
-        def __init__(self, exporter: object) -> None:
-            self.exporter = exporter
-
-    class _SDKLoggingHandler(logging.Handler):
-        def __init__(self, level: int, logger_provider: _Provider) -> None:
-            super().__init__(level=level)
-            self.logger_provider = logger_provider
-
-    monkeypatch.setattr(
-        core_mod,
-        "_load_otel_logs_components",
-        lambda: (
-            SimpleNamespace(set_logger_provider=lambda _: None),
-            SimpleNamespace(LoggerProvider=_Provider, LoggingHandler=_SDKLoggingHandler),
-            SimpleNamespace(BatchLogRecordProcessor=_BatchProcessor),
-            _Resource,
-            _Exporter,
-        ),
-    )
-    monkeypatch.setattr(core_mod, "_load_instrumentation_logging_handler", lambda: None)
-
-    filter_calls: list[tuple[str, type | None]] = []
-
-    def _capture_filter(action: str, category: type | None = None) -> None:
-        filter_calls.append((action, category))
-
-    monkeypatch.setattr(warnings, "simplefilter", _capture_filter)
-
-    handlers = core_mod._build_handlers(cfg, logging.INFO)
-    assert len(handlers) == 2
-    assert any(call == ("ignore", DeprecationWarning) for call in filter_calls)
 
 
 def test_load_instrumentation_logging_handler_returns_handler(monkeypatch: pytest.MonkeyPatch) -> None:

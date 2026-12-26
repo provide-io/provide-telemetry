@@ -290,12 +290,13 @@ def _build_handlers(config: TelemetryConfig, level: int) -> list[logging.Handler
     if components is None:
         return handlers
 
+    from provide.telemetry._otlp_session import single_attempt_session
     from provide.telemetry.resilience import run_with_resilience
     from provide.telemetry.resilient_exporter import wrap_exporter
 
     logs_api_mod, sdk_logs_mod, sdk_logs_export_mod, resource_cls, otlp_exporter_cls = components
     if _can_reuse_otel_log_provider(_active_config, config):
-        handlers.append(_make_otel_logging_handler(sdk_logs_mod, _otel_log_provider, level, config))
+        handlers.append(_make_otel_logging_handler(_otel_log_provider, level, config))
         return handlers
 
     # The shared builder, as traces and metrics use, so the identity on exported
@@ -311,7 +312,8 @@ def _build_handlers(config: TelemetryConfig, level: int) -> list[logging.Handler
         lambda: otlp_exporter_cls(
             endpoint=validate_otlp_endpoint(config.logging.otlp_endpoint),
             headers=config.logging.otlp_headers,
-            timeout=config.exporter.logs_timeout_seconds,
+            timeout=config.exporter.logs_timeout_seconds or None,
+            session=single_attempt_session("logs"),
         ),
     )
     if raw_exporter is None:
@@ -321,7 +323,7 @@ def _build_handlers(config: TelemetryConfig, level: int) -> list[logging.Handler
     exporter = wrap_exporter("logs", raw_exporter)
     provider.add_log_record_processor(sdk_logs_export_mod.BatchLogRecordProcessor(exporter))
     logs_api_mod.set_logger_provider(provider)
-    handlers.append(_make_otel_logging_handler(sdk_logs_mod, provider, level, config))
+    handlers.append(_make_otel_logging_handler(provider, level, config))
     # Set both flags together after handler construction succeeds.
     # If construction raises, _otel_log_provider stays None and shutdown_logging()
     # will correctly find no provider to flush, rather than reporting a live
@@ -762,8 +764,6 @@ class _LazyLogger:
 logger = _LazyLogger()
 
 
-def _make_otel_logging_handler(
-    sdk_logs_mod: Any, provider: object, level: int, config: TelemetryConfig
-) -> logging.Handler:
+def _make_otel_logging_handler(provider: object, level: int, config: TelemetryConfig) -> logging.Handler:
     """Resolve the instrumentation factory here so tests can patch the lookup."""
-    return _make_handler(sdk_logs_mod, provider, level, config, _load_instrumentation_logging_handler())
+    return _make_handler(provider, level, config, _load_instrumentation_logging_handler())

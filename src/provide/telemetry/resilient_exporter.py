@@ -19,26 +19,9 @@ from __future__ import annotations
 
 __all__ = ["ResilientExporter", "wrap_exporter"]
 
-from collections.abc import Mapping
 from typing import Any
 
 from provide.telemetry.resilience import run_with_resilience
-
-
-def _resolve_log_export_result(exports: Mapping[str, Any]) -> Any:
-    """Pick the log export-result enum across OTel versions.
-
-    OTel 1.42 renamed ``LogExportResult`` to ``LogRecordExportResult`` (the old
-    name is deprecated and slated for removal). Resolving through the module
-    namespace keeps us working on the supported floor (1.27, old name only) and
-    on current SDKs (new name) without a static reference to the deprecated
-    symbol.
-
-    Split out of :func:`_load_failure_result` so the version shim is testable
-    without the optional OTel extras installed — the caller's per-signal import
-    branches cannot run in the default environment.
-    """
-    return exports.get("LogRecordExportResult") or exports["LogExportResult"]
 
 
 def _load_failure_result(signal: str) -> Any:
@@ -56,14 +39,9 @@ def _load_failure_result(signal: str) -> Any:
     ``otel-extras-validation`` job and live integration tests.
     """
     if signal == "logs":  # pragma: no cover
-        from opentelemetry.sdk._logs import export as _logs_export
+        from opentelemetry.sdk.logs.export import LogRecordExportResult
 
-        # OTel 1.42 renamed LogExportResult -> LogRecordExportResult (the old
-        # name is deprecated and slated for removal). Resolve via the module
-        # namespace so we work across the supported floor (1.27, old name only)
-        # and current SDKs (new name) without a static reference to the
-        # deprecated symbol.
-        return _resolve_log_export_result(vars(_logs_export)).FAILURE
+        return LogRecordExportResult.FAILURE
     if signal == "traces":  # pragma: no cover
         from opentelemetry.sdk.trace.export import SpanExportResult
 
@@ -76,6 +54,10 @@ def _load_failure_result(signal: str) -> Any:
 
 
 _UNSET = object()
+
+
+class ExporterReportedFailureError(RuntimeError):
+    """An exporter returned its FAILURE result instead of raising."""
 
 
 class ResilientExporter:
@@ -103,7 +85,18 @@ class ResilientExporter:
 
     def export(self, *args: Any, **kwargs: Any) -> Any:
         inner_export = self._inner.export
-        result = run_with_resilience(self._signal, lambda: inner_export(*args, **kwargs))
+
+        def attempt() -> Any:
+            # OTel exporters report a failed request by returning FAILURE, not by
+            # raising. Raise it, or the policy counts the attempt as a success:
+            # no retry, no failure count, and a healthy-looking breaker. Matched by
+            # name so that no OTel import is needed; all three enums share it.
+            outcome = inner_export(*args, **kwargs)
+            if getattr(outcome, "name", None) == "FAILURE":
+                raise ExporterReportedFailureError(f"{self._signal} exporter reported FAILURE")
+            return outcome
+
+        result = run_with_resilience(self._signal, attempt)
         if result is None:
             # fail_open policy ran out of retries / circuit is open. Return the
             # canonical FAILURE enum so OTel's Batch processor records the drop

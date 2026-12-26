@@ -45,6 +45,14 @@ uv run twine check dist/*
 - `.github/workflows/release.yml`: publishes each language independently — see
   "Publish Path" below.
 
+**Check that the workflows are on before trusting a green PR.** GitHub disables
+every workflow that has a `schedule:` trigger after 60 days without a commit,
+and a disabled workflow does not run on pull requests either. That covers
+`ci-python.yml`, `ci-typescript.yml`, `ci-mutation.yml`, `ci-go-fuzz.yml` and
+`codeql.yml`; nothing on the PR says they are missing except a required check
+that never reports. Re-enable them in the Actions tab, or with
+`gh workflow enable <file>`, then push: enabling does not start a run.
+
 Release publishing is language-scoped, not one joint event.
 `scripts/check_version_sync.py` only requires each language's version to share
 root `VERSION`'s major.minor — patch numbers legitimately drift per language, so

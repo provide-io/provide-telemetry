@@ -139,6 +139,7 @@ src/provide/telemetry/
 ├── config.py            # stdlib @dataclass(slots=True), all config via env vars (PROVIDE_* / OTEL_*)
 ├── _config_validation.py, _config_prometheus.py  # env parsing / Prometheus settings validation
 ├── _endpoint.py, _otlp_tls.py, _masking.py       # OTLP endpoint checks, TLS file checks, credential masking
+├── _otlp_session.py     # HTTP session that stops the OTLP exporters retrying on their own
 ├── _otel.py             # OTel introspection utilities (lazy import helpers)
 ├── _resource.py         # OTel Resource construction shared by the providers
 ├── exceptions.py        # TelemetryError, ConfigurationError, ProviderImmutableError

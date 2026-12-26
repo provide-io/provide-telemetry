@@ -21,8 +21,9 @@ import {
 import { getConfig } from './config.js';
 import { shouldAllow } from './consent.js';
 import { _emittedField, _incrementHealth } from './health.js';
-import type { MetricOptions } from './metrics.js';
+import { _canonicalAttrsKey, type MetricOptions } from './metrics.js';
 import { _isLiveMeterProviderInstalled } from './otel-probe.js';
+import type { ResourceMetricsLike } from './prom-render.js';
 
 // Stryker disable next-line StringLiteral: meter name not observable through the API's no-op meter
 const METER_NAME = '@provide-io/telemetry';
@@ -82,6 +83,48 @@ export class ObservableInstrument {
   }
 }
 
+/**
+ * Instrument name -> what each registered observable of that name last reported.
+ *
+ * The SDK keeps every series an observable ever reported in a cumulative
+ * collection, while the contract says a series its callback stops reporting
+ * disappears from the next one. So each callback run records its attribute
+ * sets, and the pull reader drops the rest (_retainObserved).
+ */
+const _reported = new Map<string, Map<ObservableInstrument, Set<string>>>();
+
+/**
+ * Called once a run's outcome is known, never at its start: an OTLP export can
+ * run the callback while a scrape is still collecting.
+ */
+function recordReported(handle: ObservableInstrument, observations: Observation[]): void {
+  if (!handle.registered) return; // unregistered while its callback was running
+  const series = new Set(observations.map((o) => _canonicalAttrsKey(o.attributes ?? {})));
+  const byHandle = _reported.get(handle.name) ?? new Map<ObservableInstrument, Set<string>>();
+  _reported.set(handle.name, byHandle.set(handle, series));
+}
+
+/** @internal Drop the series of our observables that their latest callback run did not report. */
+export function _retainObserved(collected: ResourceMetricsLike | undefined): void {
+  if (collected === undefined) return;
+  for (const { scope, metrics: scopeMetrics } of collected.scopeMetrics) {
+    if (scope.name !== METER_NAME) continue;
+    for (const metric of scopeMetrics) {
+      const byHandle = _reported.get(metric.descriptor.name);
+      if (byHandle === undefined) continue;
+      const live = [...byHandle.values()];
+      metric.dataPoints = metric.dataPoints.filter((point) =>
+        live.some((series) => series.has(_canonicalAttrsKey(point.attributes as Attributes))),
+      );
+    }
+  }
+}
+
+/** @internal Forget what observables reported; their provider is gone. */
+export function _clearObserved(): void {
+  _reported.clear();
+}
+
 /** The collection-time metrics gates: the enabled flag and consent. */
 function metricsAllowed(): boolean {
   // Stryker disable next-line StringLiteral: 'metrics' vs '' is equivalent — shouldAllow treats any non-'logs'/non-'context' signal identically across all consent levels
@@ -93,14 +136,19 @@ function collector(
   callback: ObservableCallback,
 ): OtelObservableCallback {
   return async (result) => {
-    if (!metricsAllowed()) return;
+    if (!metricsAllowed()) {
+      recordReported(handle, []);
+      return;
+    }
     let observations: Observation[];
     try {
       observations = Array.from(await callback());
     } catch (err) {
       handle._failed(err);
+      recordReported(handle, []);
       return;
     }
+    recordReported(handle, observations);
     for (const o of observations) {
       result.observe(o.value, o.attributes);
       _incrementHealth(_emittedField('metrics'));
@@ -125,7 +173,11 @@ function register(
   }
   const otelCallback = collector(handle, callback);
   instrument.addCallback(otelCallback);
-  handle._attach(() => instrument.removeCallback(otelCallback));
+  handle._attach(() => {
+    instrument.removeCallback(otelCallback);
+    _reported.get(name)?.delete(handle);
+  });
+  recordReported(handle, []);
   return handle;
 }
 

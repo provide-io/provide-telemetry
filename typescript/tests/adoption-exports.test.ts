@@ -14,10 +14,10 @@
  */
 
 import {
-  BasicTracerProvider,
+  TracerProvider,
   InMemorySpanExporter,
   SimpleSpanProcessor,
-} from '@opentelemetry/sdk-trace-base';
+} from '@opentelemetry/sdk-trace';
 import { trace } from '@opentelemetry/api';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -40,8 +40,8 @@ afterEach(() => {
 describe('a host-installed provider actually exports', () => {
   it('routes a facade span to the host provider’s exporter', () => {
     const exporter = new InMemorySpanExporter();
-    const hostProvider = new BasicTracerProvider({
-      spanProcessors: [new SimpleSpanProcessor(exporter)],
+    const hostProvider = new TracerProvider({
+      spanProcessors: [new SimpleSpanProcessor({ exporter: exporter })],
     });
     // The host installs its own provider; we register none of our own.
     trace.setGlobalTracerProvider(hostProvider as never);

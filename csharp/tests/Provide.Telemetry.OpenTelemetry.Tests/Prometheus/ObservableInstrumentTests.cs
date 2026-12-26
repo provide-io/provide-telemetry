@@ -55,6 +55,26 @@ public sealed class ObservableInstrumentTests : PromTestBase
     }
 
     [Fact]
+    public void ASeriesTheCallbackStopsReportingDisappears()
+    {
+        ProvideTelemetry.SetupTelemetry(PromConfig());
+        var both = true;
+        IEnumerable<Observation> Current() => both ? [.. One(1, "a"), .. One(2, "b")] : One(1, "a");
+        ProvideTelemetry.ObservableCounter("vm.counter", Current);
+        ProvideTelemetry.ObservableGauge("vm.gauge", Current);
+        ProvideTelemetry.ObservableUpDownCounter("vm.updown", Current);
+        string[] names = ["vm_counter_total", "vm_gauge", "vm_updown"];
+
+        var body = Scrape();
+        Assert.All(names, name => Assert.Contains($"{name}{{k=\"b\"}} 2\n", body));
+
+        both = false;
+        body = Scrape();
+        Assert.All(names, name => Assert.Contains($"{name}{{k=\"a\"}} 1\n", body));
+        Assert.DoesNotContain("k=\"b\"", body);
+    }
+
+    [Fact]
     public void Observations_CountAsEmittedButAreNotSampled()
     {
         var config = PromConfig();

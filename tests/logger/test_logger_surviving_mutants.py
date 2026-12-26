@@ -152,7 +152,7 @@ class TestMakeOtelLoggingHandler:
         With mutmut_15, cast(None, ...) still returns the handler (cast is no-op at runtime),
         so the mutation is only distinguishable via type checking. However, we can verify
         that the returned object IS a logging.Handler at runtime — if the underlying
-        sdk_logs_mod.LoggingHandler creation fails or returns wrong type, the cast wouldn't
+        handler creation fails or returns wrong type, the cast wouldn't
         catch it.
 
         We test by building a handler via the mocked OTel component path and asserting
@@ -161,21 +161,17 @@ class TestMakeOtelLoggingHandler:
 
         # Build a minimal mock for the OTel SDK logging handler
         class _MockHandler(logging.Handler):
-            def __init__(self, level: int, logger_provider: object) -> None:
+            def __init__(self, level: int, logger_provider: object, log_code_attributes: bool) -> None:
                 super().__init__(level)
                 self.provider = logger_provider
 
             def emit(self, record: logging.LogRecord) -> None:
                 pass
 
-        class _MockSdkLogsMod:
-            LoggingHandler = _MockHandler
-
         mock_provider = object()
-        # Ensure instrumentation handler is not loaded (falls back to sdk path)
-        monkeypatch.setattr(core_mod, "_load_instrumentation_logging_handler", lambda: None)
+        monkeypatch.setattr(core_mod, "_load_instrumentation_logging_handler", lambda: _MockHandler)
 
-        handler = core_mod._make_otel_logging_handler(_MockSdkLogsMod(), mock_provider, logging.INFO, TelemetryConfig())
+        handler = core_mod._make_otel_logging_handler(mock_provider, logging.INFO, TelemetryConfig())
 
         assert isinstance(handler, logging.Handler), (
             f"_make_otel_logging_handler must return a logging.Handler, got {type(handler)!r}"
@@ -189,7 +185,7 @@ class TestBuildHandlersConfigArg:
     """Kill mutmut_13: _make_otel_logging_handler(..., config) → (..., None).
 
     When _can_reuse_otel_log_provider returns True, _build_handlers appends
-    a handler created via _make_otel_logging_handler(sdk_logs_mod, provider, level, config).
+    a handler created via _make_otel_logging_handler(provider, level, config).
     mutmut_13 changes the last arg to None.
 
     We detect this by capturing what _make_otel_logging_handler receives as its
@@ -203,7 +199,7 @@ class TestBuildHandlersConfigArg:
         """
         received_configs: list[Any] = []
 
-        def _spy_handler(_sdk_mod: Any, _prov: Any, lvl: int, cfg: Any) -> logging.Handler:
+        def _spy_handler(_prov: Any, lvl: int, cfg: Any) -> logging.Handler:
             received_configs.append(cfg)
             return logging.NullHandler()
 

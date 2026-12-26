@@ -18,6 +18,7 @@
 
 import { TelemetryError } from './exceptions.js';
 import { getHealthSnapshot, type HealthSnapshot } from './health.js';
+import { _clearObserved, _retainObserved } from './metrics-observable.js';
 import {
   CONTENT_TYPE_TEXT,
   CONTENT_TYPE_UTF8,
@@ -92,6 +93,7 @@ let _serving: Serving | null = null;
 export function setPullStatus(status: Exclude<PullStatus, typeof READY>): void {
   _status = status;
   _serving = null;
+  _clearObserved();
 }
 
 /** Record that reader, attached to the installed provider, can serve. */
@@ -242,9 +244,11 @@ export async function renderPrometheus(accept?: string): Promise<PrometheusRespo
     throw new TelemetryError(REASONS[_status as Exclude<PullStatus, typeof READY>]);
   }
   const utf8 = wantsUtf8(accept);
-  const { resourceMetrics } = await serving.reader.collect();
+  const collected = (await serving.reader.collect()).resourceMetrics as
+    ResourceMetricsLike | undefined;
+  _retainObserved(collected);
   const families = [
-    ...familiesFrom(resourceMetrics as ResourceMetricsLike, { ...serving.options, utf8 }),
+    ...familiesFrom(collected, { ...serving.options, utf8 }),
     ...healthFamilies(getHealthSnapshot()),
   ];
   return { body: render(families), contentType: utf8 ? CONTENT_TYPE_UTF8 : CONTENT_TYPE_TEXT };

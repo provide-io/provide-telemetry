@@ -115,3 +115,35 @@ func TestObservable_RegisterCallbackFailureRefuses(t *testing.T) {
 		t.Fatal("a RegisterCallback failure must refuse")
 	}
 }
+
+// The spec's contract for observables: a series the callback stops reporting is
+// gone from the next collection, counters included.
+func TestObservable_ASeriesNoLongerReportedDisappears(t *testing.T) {
+	reader := _manualProvider(t)
+	vms := []string{"a", "b"}
+	cb := func(context.Context) []telemetry.Observation {
+		var out []telemetry.Observation
+		for _, vm := range vms {
+			out = append(out, telemetry.Observation{Value: 1, Attrs: []slog.Attr{slog.String("vm", vm)}})
+		}
+		return out
+	}
+	telemetry.NewObservableCounter("vm.counter", cb)
+	telemetry.NewObservableGauge("vm.gauge", cb)
+	telemetry.NewObservableUpDownCounter("vm.updown", cb)
+
+	for _, want := range []int{2, 1} {
+		vms = vms[:want]
+		got := _collect(t, reader)
+		counts := []int{
+			len(got["vm.counter"].Data.(metricdata.Sum[float64]).DataPoints),
+			len(got["vm.gauge"].Data.(metricdata.Gauge[float64]).DataPoints),
+			len(got["vm.updown"].Data.(metricdata.Sum[float64]).DataPoints),
+		}
+		for i, n := range counts {
+			if n != want {
+				t.Errorf("instrument %d: %d series, want %d", i, n, want)
+			}
+		}
+	}
+}

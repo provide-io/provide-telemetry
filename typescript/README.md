@@ -14,18 +14,22 @@ To export traces, metrics, and logs to an OTLP endpoint (e.g. OpenObserve, Jaege
 
 ```bash
 npm install \
-  @opentelemetry/sdk-trace-base \
+  @opentelemetry/sdk-trace \
   @opentelemetry/sdk-metrics \
   @opentelemetry/sdk-logs \
   @opentelemetry/resources \
   @opentelemetry/exporter-trace-otlp-http \
   @opentelemetry/exporter-metrics-otlp-http \
   @opentelemetry/exporter-logs-otlp-http \
-  @opentelemetry/api-logs \
   @opentelemetry/context-async-hooks
 ```
 
-All nine are optional — the library degrades gracefully to no-op providers when they are absent.
+All eight are optional — the library degrades gracefully to no-op providers when they are absent.
+
+These are the OpenTelemetry JS 3.x packages (`@opentelemetry/sdk-trace` replaces the
+deprecated `@opentelemetry/sdk-trace-base`), which require Node.js 22.15 or newer.
+The logs API ships in `@opentelemetry/api` 1.10, a regular dependency of this
+package, so `@opentelemetry/api-logs` is no longer needed.
 
 `@opentelemetry/context-async-hooks` is the one worth calling out. On Node it
 provides the AsyncLocalStorage context manager that `startActiveSpan` needs to
@@ -461,7 +465,7 @@ setupTelemetry({ logFormat: 'pretty' });
 
 ## Requirements
 
-- Node.js ≥ 22
+- Node.js ≥ 22.15 (required by the OpenTelemetry JS 3.x peer packages)
 - TypeScript ≥ 5 (built with TypeScript 6)
 
 ## License

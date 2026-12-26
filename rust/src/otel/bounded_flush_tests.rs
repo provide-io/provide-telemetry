@@ -270,6 +270,49 @@ fn a_failed_teardown_spawn_tears_down_inline() {
     assert_eq!(rx.try_recv(), Ok(caller));
 }
 
+/// A worker that starts after its spawn was reported failed finds the job gone:
+/// the inline fallback already ran it, and a drain must not run twice.
+#[test]
+fn a_worker_that_starts_late_does_not_repeat_the_inline_drain() {
+    use crate::testing::acquire_test_state_lock;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::Mutex;
+
+    type Job = Box<dyn FnOnce() + Send + 'static>;
+
+    let _guard = acquire_test_state_lock();
+    let runs = Arc::new(AtomicUsize::new(0));
+    let kept: Mutex<Vec<Job>> = Mutex::new(Vec::new());
+    let keep_and_fail = |_name: String, job: Job| {
+        kept.lock().expect("kept jobs").push(job);
+        Err(std::io::Error::other("thread limit reached"))
+    };
+
+    let flush_runs = Arc::clone(&runs);
+    let flush = move || {
+        flush_runs.fetch_add(1, Ordering::AcqRel);
+        true
+    };
+    assert_eq!(
+        bounded_flush_with("logs", Some(5.0), flush, keep_and_fail),
+        DrainOutcome::Drained
+    );
+    let teardown_runs = Arc::clone(&runs);
+    let teardown = move || {
+        teardown_runs.fetch_add(1, Ordering::AcqRel);
+    };
+    bounded_teardown_with("logs", Some(5.0), teardown, keep_and_fail);
+
+    let late = std::mem::take(&mut *kept.lock().expect("kept jobs"));
+    assert_eq!(late.len(), 2);
+    late.into_iter().for_each(|job| job());
+    assert_eq!(
+        runs.load(Ordering::Acquire),
+        2,
+        "each drain ran exactly once"
+    );
+}
+
 /// Past the stranded-worker budget, flush declines to start another worker —
 /// the drain is reported failed and the job never runs — while teardown, the
 /// last chance to get records out, still proceeds.

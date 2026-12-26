@@ -14,6 +14,34 @@ Two things to know when reading it:
   changelog is read in. `npm view @provide-io/telemetry versions` is the
   authority on what a consumer can actually install.
 
+## [Unreleased]
+
+### Breaking
+
+- **OpenTelemetry JS 3.x is required for OTLP export**, along with
+  `@opentelemetry/api` 1.10 and Node.js 22.15. Replace
+  `@opentelemetry/sdk-trace-base` with `@opentelemetry/sdk-trace`, and drop
+  `@opentelemetry/api-logs`: the logs API is part of `@opentelemetry/api`. A
+  host that still registers its logger provider through `api-logs` no longer
+  shares the logs global with this library. This package's own exports are
+  unchanged.
+
+### Changed
+
+- **`PROVIDE_EXPORTER_*_RETRIES` is the only retry count.** The OpenTelemetry
+  exporters also resent on their own, up to five times with backoff inside one
+  export, even at the default of 0 retries. Each export is now one request per
+  configured attempt. If you relied on the built-in retries, set
+  `PROVIDE_EXPORTER_LOGS_RETRIES`, `PROVIDE_EXPORTER_TRACES_RETRIES` and
+  `PROVIDE_EXPORTER_METRICS_RETRIES`: at 0, a batch that meets one transient
+  error is dropped and counted.
+
+### Fixed
+
+- **An exporter timeout of 0 no longer breaks export.** It turns the policy
+  timeout off, but it was also passed to the OpenTelemetry exporter, which
+  rejects it. The exporter now uses its own default instead.
+
 ## [0.9.0] — 2026-09-03
 
 ### Fixed
