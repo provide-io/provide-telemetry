@@ -148,6 +148,7 @@ function prometheusFromEnv(): Pick<
   | 'prometheusTranslation'
   | 'prometheusScopeLabels'
   | 'prometheusTargetInfo'
+  | 'prometheusRuntime'
   | 'prometheusWebConfig'
 > {
   const listen = envStr(nodeEnv('PROVIDE_METRICS_PROMETHEUS_LISTEN'), 'false').toLowerCase();
@@ -180,6 +181,7 @@ function prometheusFromEnv(): Pick<
       'PROVIDE_METRICS_PROMETHEUS_TARGET_INFO',
       DEFAULTS.prometheusTargetInfo,
     ),
+    prometheusRuntime: envBool('PROVIDE_METRICS_PROMETHEUS_RUNTIME', DEFAULTS.prometheusRuntime),
     prometheusWebConfig: envStr(nodeEnv('PROVIDE_METRICS_PROMETHEUS_WEB_CONFIG'), ''),
   };
 }

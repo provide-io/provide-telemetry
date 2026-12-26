@@ -126,7 +126,13 @@ internal sealed class OpenTelemetryBackend : ITelemetryBackend
             _meterProvider = builder.Build();
             _meter = new Meter(InstrumentationName);
             if (metrics.HealthOtlp) HealthInstruments.Register(_meter);
-            if (pull is not null) PrometheusEndpoint.MarkReady(pull, PrometheusEndpoint.OptionsFor(config));
+            if (pull is not null)
+            {
+                PrometheusEndpoint.MarkReady(
+                    pull,
+                    PrometheusEndpoint.OptionsFor(config),
+                    metrics.Prometheus.Runtime ? AttachedRegistries.NewRuntimeRegistry() : null);
+            }
             else PrometheusEndpoint.SetStatus(status);
             return true;
         }

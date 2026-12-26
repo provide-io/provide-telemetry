@@ -32,6 +32,7 @@ import {
   setPullStatus,
   type PullReader,
 } from './prom-pull.js';
+import { runtimeRegistry } from './prom-runtime.js';
 import { wrapResilientExporter } from './resilient-exporter.js';
 import type { ShutdownableProvider } from './runtime.js';
 
@@ -93,6 +94,12 @@ export async function setupOtelMeterProvider(
       return undefined;
     }
   }
+  // Loaded before the provider check below: nothing may be awaited between that
+  // check and installing ours.
+  const runtime =
+    wantPull && cfg.prometheusRuntime && !_isLiveMeterProviderInstalled()
+      ? await runtimeRegistry()
+      : undefined;
   // A live provider already on the global is the host application's: ours
   // would not become global, so instruments would never reach a reader on it.
   let pull: PullReader | undefined;
@@ -111,7 +118,7 @@ export async function setupOtelMeterProvider(
   metrics.setGlobalMeterProvider(provider);
   // Never on a host's provider: this one is ours, built just above.
   if (cfg.metricsHealthOtlp) registerHealthOtlp(provider.getMeter('@provide-io/telemetry'));
-  if (pull !== undefined) markPullReady(pull, optionsFor(cfg));
+  if (pull !== undefined) markPullReady(pull, optionsFor(cfg), runtime);
   else setPullStatus(wantPull ? HOST_PROVIDER : NOT_SELECTED);
   return provider as ShutdownableProvider;
 }

@@ -27,6 +27,8 @@ pub(crate) mod metrics;
 #[cfg(feature = "otel")]
 pub(crate) mod observable;
 #[cfg(feature = "otel")]
+pub(crate) mod observable_group;
+#[cfg(feature = "otel")]
 pub(crate) mod prometheus_reader;
 #[cfg(feature = "otel")]
 pub(crate) mod resilient;

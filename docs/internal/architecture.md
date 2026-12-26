@@ -241,6 +241,7 @@ flowchart TD
 | `metrics/prometheus.py` | Prometheus pull reader, endpoint status, Tier 2 ASGI `metrics_handler()`, health series |
 | `metrics/_prom_listener.py` | Tier 3 standalone listener with exporter-toolkit web config (TLS, basic auth) |
 | `metrics/_prom_render.py` / `metrics/_prom_names.py` | Text exposition rendering, metric/label name translation |
+| `metrics/_prom_registry.py` | Families gathered from a `prometheus_client` registry: attached ones and the runtime series |
 | `metrics/_health_otlp.py` | `PROVIDE_METRICS_HEALTH_OTLP`: health series as observable instruments on the SDK's own provider |
 | `metrics/api.py` | `counter()`, `gauge()`, `histogram()` constructors |
 | `metrics/instruments.py` | Re-export shim for Counter/Gauge/Histogram (delegates to `fallback.py`) |

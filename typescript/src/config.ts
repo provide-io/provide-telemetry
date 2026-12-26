@@ -136,6 +136,8 @@ export interface TelemetryConfig {
   prometheusScopeLabels: boolean;
   /** Emit the target_info series. Env: `PROVIDE_METRICS_PROMETHEUS_TARGET_INFO`. */
   prometheusTargetInfo: boolean;
+  /** Serve the process_* and nodejs_* series too; needs prom-client. Env: `PROVIDE_METRICS_PROMETHEUS_RUNTIME`. */
+  prometheusRuntime: boolean;
   /** Prometheus web config file securing the listener; '' means plain HTTP. Env: `PROVIDE_METRICS_PROMETHEUS_WEB_CONFIG`. */
   prometheusWebConfig: string;
 
@@ -290,6 +292,7 @@ export const DEFAULTS: TelemetryConfig = {
   prometheusTranslation: DEFAULT_TRANSLATION,
   prometheusScopeLabels: false,
   prometheusTargetInfo: true,
+  prometheusRuntime: false,
   prometheusWebConfig: '',
   samplingLogsRate: 1.0,
   samplingTracesRate: 1.0,

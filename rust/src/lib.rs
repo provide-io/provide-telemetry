@@ -82,8 +82,8 @@ pub use metrics::{
     counter, gauge, get_meter, histogram, reset_metrics_for_tests, Counter, Gauge, Histogram, Meter,
 };
 pub use observable::{
-    observable_counter, observable_gauge, observable_up_down_counter, ObservableInstrument,
-    Observation,
+    observable_counter, observable_gauge, observable_group, observable_up_down_counter,
+    ObservableGroup, ObservableInstrument, ObservableKind, ObservableSpec, Observation,
 };
 pub use otel::adopt::{adopt_global_providers, adopted_global_providers, AdoptedProviders};
 pub use otel::{_reset_otel_for_tests, otel_installed_for_tests};
@@ -93,7 +93,9 @@ pub use pii::{
     SecretPattern, DEFAULT_TRUNCATE_TO,
 };
 #[cfg(feature = "prometheus-client")]
-pub use prometheus::register_health_metrics;
+pub use prometheus::{
+    attach_prometheus_registry, detach_prometheus_registry, register_health_metrics,
+};
 pub use prometheus::{metrics_handler, render_prometheus, MetricsResponse};
 pub use propagation::{
     bind_propagation_context, extract_w3c_context, parse_baggage, PropagationContext,

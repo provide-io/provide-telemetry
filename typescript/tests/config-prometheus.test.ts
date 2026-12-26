@@ -94,6 +94,7 @@ describe('Prometheus env parsing', () => {
         PROVIDE_METRICS_PROMETHEUS_TARGET_INFO: 'false',
         PROVIDE_METRICS_PROMETHEUS_WEB_CONFIG: ' /etc/web.yml ',
         PROVIDE_METRICS_HEALTH_OTLP: 'true',
+        PROVIDE_METRICS_PROMETHEUS_RUNTIME: 'true',
       },
       () => configFromEnv(),
     );
@@ -107,6 +108,7 @@ describe('Prometheus env parsing', () => {
     expect(cfg.prometheusTargetInfo).toBe(false);
     expect(cfg.prometheusWebConfig).toBe('/etc/web.yml');
     expect(cfg.metricsHealthOtlp).toBe(true);
+    expect(cfg.prometheusRuntime).toBe(true);
   });
 
   it('defaults match the spec', () => {
@@ -121,6 +123,7 @@ describe('Prometheus env parsing', () => {
     expect(cfg.prometheusTargetInfo).toBe(true);
     expect(cfg.prometheusWebConfig).toBe('');
     expect(cfg.metricsHealthOtlp).toBe(false);
+    expect(cfg.prometheusRuntime).toBe(false);
     expect(DEFAULTS.metricsExporters).toEqual(['otlp']);
   });
 

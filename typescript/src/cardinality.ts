@@ -6,6 +6,8 @@
  * Mirrors Python provide.telemetry.cardinality.
  */
 
+import type { Attributes } from '@opentelemetry/api';
+
 export interface CardinalityLimit {
   maxValues: number;
   ttlSeconds: number;
@@ -50,12 +52,25 @@ function _pruneExpired(key: string, now: number): void {
   }
 }
 
-export function guardAttributes(attrs: Record<string, string>): Record<string, string> {
+/**
+ * Replace each value over its key's registered limit with OVERFLOW_VALUE.
+ *
+ * Every metric instrument does this to its own attributes, and doing it twice
+ * changes nothing. A value that is not a string is counted by its string form
+ * and keeps its type unless it is replaced.
+ */
+export function guardAttributes(attrs: Record<string, string>): Record<string, string>;
+export function guardAttributes(attrs: Attributes): Attributes;
+export function guardAttributes(attrs: Attributes): Attributes {
   const now = Date.now();
   const result = { ...attrs };
-  for (const [key, value] of Object.entries(result)) {
+  for (const [key, raw] of Object.entries(result)) {
     const limit = _limits.get(key);
-    if (!limit) continue;
+    // OpenTelemetry drops an undefined value, so it is no value of the key.
+    if (!limit || raw === undefined) continue;
+    const value = String(raw);
+    // Already guarded: the marker must not take up one of the key's values.
+    if (value === OVERFLOW_VALUE) continue;
     const lastPrune = _lastPrune.get(key) ?? 0;
     // Stryker disable next-line ConditionalExpression,ArithmeticOperator: early prune is a no-op (only deletes expired values); now+lastPrune equivalent because fresh values are always within TTL
     if (now - lastPrune >= PRUNE_INTERVAL_MS) {

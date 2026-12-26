@@ -107,23 +107,13 @@ type _backendHistogram struct {
 	inner Histogram
 }
 
-// _atomicCounter is the in-process fallback Counter backed by atomic.Int64.
-type _atomicCounter struct {
-	name  string
-	value atomic.Int64
-}
-
-// Add increments the counter by value, subject to consent, sampling and backpressure.
-func (c *_atomicCounter) Add(ctx context.Context, value int64, attrs ...slog.Attr) {
-	_ = ctx
-	_ = attrs
-	if !MetricsEnabled() {
+// _measure runs record for one measurement of the named instrument if consent,
+// sampling and backpressure admit it, and counts it.
+func _measure(name string, record func()) {
+	if !MetricsEnabled() || !ShouldAllow(signalMetrics, "") {
 		return
 	}
-	if !ShouldAllow(signalMetrics, "") {
-		return
-	}
-	if sampled, _ := ShouldSample(signalMetrics, c.name); !sampled { // signalMetrics is a package-level constant; err is always nil
+	if sampled, _ := ShouldSample(signalMetrics, name); !sampled { // signalMetrics is a package-level constant; err is always nil
 		return
 	}
 	ticket := TryAcquire(signalMetrics)
@@ -131,8 +121,31 @@ func (c *_atomicCounter) Add(ctx context.Context, value int64, attrs ...slog.Att
 		return
 	}
 	defer Release(ticket)
-	c.value.Add(value)
+	record()
 	_incMetricsRecorded()
+}
+
+// _addFloat adds value to the float64 whose bits sum holds.
+func _addFloat(sum *atomic.Uint64, value float64) {
+	for {
+		old := sum.Load()
+		if sum.CompareAndSwap(old, math.Float64bits(math.Float64frombits(old)+value)) {
+			return
+		}
+	}
+}
+
+// _atomicCounter is the in-process fallback Counter backed by atomic.Int64.
+type _atomicCounter struct {
+	name  string
+	value atomic.Int64
+}
+
+// Add increments the counter by value, subject to consent, sampling and backpressure.
+func (c *_atomicCounter) Add(_ context.Context, value int64, _ ...slog.Attr) {
+	_measure(c.name, func() {
+		c.value.Add(value)
+	})
 }
 
 // Value returns the current counter value.
@@ -145,25 +158,10 @@ type _atomicGauge struct {
 }
 
 // Set stores value as the current gauge reading, subject to consent, sampling and backpressure.
-func (g *_atomicGauge) Set(ctx context.Context, value float64, attrs ...slog.Attr) {
-	_ = ctx
-	_ = attrs
-	if !MetricsEnabled() {
-		return
-	}
-	if !ShouldAllow(signalMetrics, "") {
-		return
-	}
-	if sampled, _ := ShouldSample(signalMetrics, g.name); !sampled { // signalMetrics is a package-level constant; err is always nil
-		return
-	}
-	ticket := TryAcquire(signalMetrics)
-	if ticket == nil {
-		return
-	}
-	defer Release(ticket)
-	g.value.Store(math.Float64bits(value))
-	_incMetricsRecorded()
+func (g *_atomicGauge) Set(_ context.Context, value float64, _ ...slog.Attr) {
+	_measure(g.name, func() {
+		g.value.Store(math.Float64bits(value))
+	})
 }
 
 // Value returns the current gauge reading.
@@ -177,32 +175,11 @@ type _atomicHistogram struct {
 }
 
 // Record adds a single observation, subject to consent, sampling and backpressure.
-func (h *_atomicHistogram) Record(ctx context.Context, value float64, attrs ...slog.Attr) {
-	_ = ctx
-	_ = attrs
-	if !MetricsEnabled() {
-		return
-	}
-	if !ShouldAllow(signalMetrics, "") {
-		return
-	}
-	if sampled, _ := ShouldSample(signalMetrics, h.name); !sampled { // signalMetrics is a package-level constant; err is always nil
-		return
-	}
-	ticket := TryAcquire(signalMetrics)
-	if ticket == nil {
-		return
-	}
-	defer Release(ticket)
-	h.count.Add(1)
-	for {
-		old := h.sum.Load()
-		newVal := math.Float64bits(math.Float64frombits(old) + value)
-		if h.sum.CompareAndSwap(old, newVal) {
-			break
-		}
-	}
-	_incMetricsRecorded()
+func (h *_atomicHistogram) Record(_ context.Context, value float64, _ ...slog.Attr) {
+	_measure(h.name, func() {
+		h.count.Add(1)
+		_addFloat(&h.sum, value)
+	})
 }
 
 // Count returns the number of observations recorded.
@@ -267,58 +244,19 @@ func GetMeter(name string) any {
 }
 
 func (c *_backendCounter) Add(ctx context.Context, value int64, attrs ...slog.Attr) {
-	if !MetricsEnabled() {
-		return
-	}
-	if !ShouldAllow(signalMetrics, "") {
-		return
-	}
-	if sampled, _ := ShouldSample(signalMetrics, c.name); !sampled {
-		return
-	}
-	ticket := TryAcquire(signalMetrics)
-	if ticket == nil {
-		return
-	}
-	defer Release(ticket)
-	c.inner.Add(ctx, value, attrs...)
-	_incMetricsRecorded()
+	_measure(c.name, func() {
+		c.inner.Add(ctx, value, _guardAttrs(attrs)...)
+	})
 }
 
 func (g *_backendGauge) Set(ctx context.Context, value float64, attrs ...slog.Attr) {
-	if !MetricsEnabled() {
-		return
-	}
-	if !ShouldAllow(signalMetrics, "") {
-		return
-	}
-	if sampled, _ := ShouldSample(signalMetrics, g.name); !sampled {
-		return
-	}
-	ticket := TryAcquire(signalMetrics)
-	if ticket == nil {
-		return
-	}
-	defer Release(ticket)
-	g.inner.Set(ctx, value, attrs...)
-	_incMetricsRecorded()
+	_measure(g.name, func() {
+		g.inner.Set(ctx, value, _guardAttrs(attrs)...)
+	})
 }
 
 func (h *_backendHistogram) Record(ctx context.Context, value float64, attrs ...slog.Attr) {
-	if !MetricsEnabled() {
-		return
-	}
-	if !ShouldAllow(signalMetrics, "") {
-		return
-	}
-	if sampled, _ := ShouldSample(signalMetrics, h.name); !sampled {
-		return
-	}
-	ticket := TryAcquire(signalMetrics)
-	if ticket == nil {
-		return
-	}
-	defer Release(ticket)
-	h.inner.Record(ctx, value, attrs...)
-	_incMetricsRecorded()
+	_measure(h.name, func() {
+		h.inner.Record(ctx, value, _guardAttrs(attrs)...)
+	})
 }

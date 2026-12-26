@@ -42,6 +42,10 @@ public static class ProvideTelemetry
     public static ICounter Counter(string name, string? description = null, string? unit = null) =>
         Metrics.Counter(name, description, unit);
 
+    /// <inheritdoc cref="Metrics.FloatCounter"/>
+    public static IFloatCounter FloatCounter(string name, string? description = null, string? unit = null) =>
+        Metrics.FloatCounter(name, description, unit);
+
     public static IGauge Gauge(string name, string? description = null, string? unit = null) =>
         Metrics.Gauge(name, description, unit);
 
@@ -64,6 +68,11 @@ public static class ProvideTelemetry
     public static ObservableInstrument ObservableUpDownCounter(
         string name, Func<IEnumerable<Observation>> callback, string? description = null, string? unit = null) =>
         Metrics.ObservableUpDownCounter(name, callback, description, unit);
+
+    /// <inheritdoc cref="Metrics.ObservableGroup"/>
+    public static ObservableInstrumentGroup ObservableGroup(
+        IReadOnlyList<ObservableSpec> specs, Func<IReadOnlyDictionary<string, IEnumerable<Observation>>> callback) =>
+        Metrics.ObservableGroup(specs, callback);
 
     // Propagation
     public static PropagationContext ExtractW3CContext(IReadOnlyDictionary<string, string> headers) =>

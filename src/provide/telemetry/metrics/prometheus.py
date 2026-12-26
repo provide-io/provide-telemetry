@@ -9,21 +9,32 @@ See prometheus_metrics in spec/telemetry-api.yaml. setup_metrics() attaches a
 pull reader to the provider it builds when OTEL_METRICS_EXPORTER includes
 prometheus (or the listener is requested) and records here whether the
 endpoint can serve. metrics_handler() and render_prometheus() then render one
-collection per request, with the health snapshot as provide_telemetry_* series.
+collection per request, with the health snapshot as provide_telemetry_* series,
+followed by the runtime series and the registries the host attached.
 Nothing here imports OpenTelemetry: the reader base class is handed in.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import logging
 import threading
 from collections.abc import Awaitable, Callable, Iterator, MutableMapping
 from typing import Any
 
 from provide.telemetry.exceptions import TelemetryError
 from provide.telemetry.metrics import _prom_render as render
+from provide.telemetry.metrics._prom_registry import RegistrySource
 
-__all__ = ["metrics_handler", "register_health_metrics", "render_prometheus"]
+__all__ = [
+    "attach_prometheus_registry",
+    "detach_prometheus_registry",
+    "metrics_handler",
+    "register_health_metrics",
+    "render_prometheus",
+]
+
+_logger = logging.getLogger(__name__)
 
 NOT_SET_UP = "not_set_up"
 READY = "ready"
@@ -51,7 +62,10 @@ REASONS = {
 
 _lock = threading.Lock()
 _status = NOT_SET_UP
-_serving: tuple[Any, render.RenderOptions] | None = None  # (reader, options) while READY
+# (reader, options, runtime series) while READY
+_serving: tuple[Any, render.RenderOptions, RegistrySource | None] | None = None
+_attached: list[RegistrySource] = []  # the host's registries, in the order attached
+_duplicates_warned: set[str] = set()
 
 # The health snapshot fields served per signal, in the spec's
 # prometheus_metrics.health_metrics order: (field prefix, metric, type).
@@ -85,11 +99,19 @@ def set_status(status: str) -> None:
         _status, _serving = status, None
 
 
-def mark_ready(reader: Any, options: render.RenderOptions) -> None:
-    """Record that reader, attached to the installed provider, can serve."""
+def mark_ready(reader: Any, options: render.RenderOptions, runtime: RegistrySource | None = None) -> None:
+    """Record that reader, attached to the installed provider, can serve, with the runtime series if any."""
     global _status, _serving
     with _lock:
-        _status, _serving = READY, (reader, options)
+        _status, _serving = READY, (reader, options, runtime)
+
+
+def reset_for_tests() -> None:
+    """Forget the endpoint status, the attached registries and the warnings given."""
+    set_status(NOT_SET_UP)
+    with _lock:
+        _attached.clear()
+        _duplicates_warned.clear()
 
 
 def options_for(config: Any) -> render.RenderOptions:
@@ -185,9 +207,40 @@ def register_health_metrics(registry: Any, prefix: str = "") -> None:
     registry.register(_HealthCollector(prefix))
 
 
-def _current() -> tuple[Any, render.RenderOptions] | str:
+def attach_prometheus_registry(registry: Any) -> None:
+    """Serve a prometheus_client registry the host owns from the SDK's endpoint too.
+
+    Its families follow the SDK's own under the names the registry has, except
+    any name already served. This works before setup and after shutdown, when
+    the endpoint answers with the attached registries alone. Attaching a
+    registry twice is a no-op.
+    """
     with _lock:
-        return REASONS[_status] if _serving is None else _serving
+        if all(source.registry is not registry for source in _attached):
+            _attached.append(RegistrySource(registry))
+
+
+def detach_prometheus_registry(registry: Any) -> None:
+    """Stop serving a registry given to attach_prometheus_registry(); a no-op if it is not attached."""
+    with _lock:
+        _attached[:] = [source for source in _attached if source.registry is not registry]
+
+
+def _without_duplicates(families: list[render.Family], later: list[render.Family]) -> list[render.Family]:
+    """The later families whose names are not served yet, warning once about each name left out."""
+    served = {family.name for family in families}
+    kept = []
+    for family in later:
+        if family.name not in served:
+            served.add(family.name)
+            kept.append(family)
+            continue
+        with _lock:
+            first = family.name not in _duplicates_warned
+            _duplicates_warned.add(family.name)
+        if first:
+            _logger.warning("metrics.prometheus.duplicate_family", extra={"family": family.name})
+    return kept
 
 
 def render_prometheus(accept: str | None = None) -> tuple[bytes, str]:
@@ -195,17 +248,24 @@ def render_prometheus(accept: str | None = None) -> tuple[bytes, str]:
 
     accept is the scraper's Accept header, if any; it decides whether UTF-8
     names are allowed. Raises TelemetryError naming the reason when there is
-    nothing to serve.
+    nothing to serve: no SDK reader and no attached registry.
     """
     from provide.telemetry.health import get_health_snapshot
 
-    current = _current()
-    if isinstance(current, str):
-        raise TelemetryError(current)
-    reader, options = current
+    with _lock:
+        status, serving, sources = _status, _serving, list(_attached)
+    if serving is None and not sources:
+        raise TelemetryError(REASONS[status])
     utf8 = render.wants_utf8(accept)
-    scrape = dataclasses.replace(options, utf8=utf8)
-    families = [*render.families_from(reader.snapshot(), scrape), *health_families(get_health_snapshot())]
+    families: list[render.Family] = []
+    if serving is not None:
+        reader, options, runtime = serving
+        scrape = dataclasses.replace(options, utf8=utf8)
+        families = [*render.families_from(reader.snapshot(), scrape), *health_families(get_health_snapshot())]
+        if runtime is not None:
+            sources.insert(0, runtime)
+    for source in sources:
+        families += _without_duplicates(families, source.gather(utf8))
     content_type = render.CONTENT_TYPE_UTF8 if utf8 else render.CONTENT_TYPE_TEXT
     return render.render(families).encode(), content_type
 

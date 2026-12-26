@@ -358,6 +358,14 @@ contributes nothing to that collection. The returned handle's `unregister()`
 stops the callback; calling it twice is a no-op. Create observables after
 setup: one created before setup, or with no provider, is never invoked.
 
+### `observable_group(instruments: Sequence[ObservableSpec], callback: ObservableGroupCallback) -> ObservableInstrument`
+
+Register several observable instruments behind one callback, which runs once per
+collection and returns a mapping from instrument name to observations. Use it
+when the values come from one snapshot. `ObservableSpec(name, kind, description,
+unit)` declares each instrument; `kind` is `"counter"`, `"gauge"` or
+`"up_down_counter"`. The handle's `unregister()` stops the whole group.
+
 ### `metrics_handler()` / `render_prometheus(accept: str | None = None) -> tuple[bytes, str]`
 
 The Prometheus pull surface. `metrics_handler()` returns an ASGI app serving
@@ -374,6 +382,13 @@ the host owns. `prefix` goes in front of every name verbatim (`"myapp_"`). Value
 are read at each scrape, with or without `setup_telemetry()`. A second
 registration of the same names raises the registry's `ValueError`. See
 [Health series in your own registry](configuration.md#health-series-in-your-own-registry).
+
+### `attach_prometheus_registry(registry: CollectorRegistry) -> None` / `detach_prometheus_registry(registry: CollectorRegistry) -> None`
+
+Serve a `prometheus_client` registry the host owns from the SDK's own endpoint,
+after the SDK's series, whether or not `setup_telemetry()` has run. A family
+already served is left out with one warning. See
+[Moving from a Prometheus client](configuration.md#moving-from-a-prometheus-client).
 
 ## Session Context
 
@@ -651,7 +666,8 @@ class CardinalityLimit:
 
 ### `register_cardinality_limit(key: str, max_values: int, ttl_seconds: float = 300.0) -> None`
 
-Register a cardinality limit for an attribute key. Values beyond `max_values`
+Register a cardinality limit for an attribute key. Every instrument, observables
+included, applies it to its attributes; `guard_attributes` is for other data. Values beyond `max_values`
 are replaced with `"__overflow__"`.
 
 ### `get_cardinality_limits() -> dict[str, CardinalityLimit]`

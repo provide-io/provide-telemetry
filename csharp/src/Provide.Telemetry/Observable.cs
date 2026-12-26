@@ -74,10 +74,7 @@ public sealed class ObservableInstrument
     /// </remarks>
     public IReadOnlyList<Observation> Collect()
     {
-        if (!Registered || !Setup.IsMetricsEnabled() || !Consent.ShouldAllow(Signals.Metrics, NoLogLevel))
-        {
-            return [];
-        }
+        if (!Registered || !CollectionAllowed()) return [];
         List<Observation> observations;
         try
         {
@@ -91,6 +88,10 @@ public sealed class ObservableInstrument
         foreach (var _ in observations) Health.RecordEmitted(Signals.Metrics);
         return observations;
     }
+
+    /// <summary>The metrics gates that apply at collection time.</summary>
+    internal static bool CollectionAllowed() =>
+        Setup.IsMetricsEnabled() && Consent.ShouldAllow(Signals.Metrics, NoLogLevel);
 
     private void WarnOnce(Exception ex)
     {

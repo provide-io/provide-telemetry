@@ -18,7 +18,7 @@ public sealed class HealthOtlpTests : PromTestBase
     private static CapturedBatch RawCollection()
     {
         var serving = typeof(PrometheusEndpoint).GetField("_serving", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var value = ((PrometheusPullReader Reader, RenderOptions Options)?)serving.GetValue(null);
+        var value = ((PrometheusPullReader Reader, RenderOptions Options, global::Prometheus.CollectorRegistry? Runtime)?)serving.GetValue(null);
         return value!.Value.Reader.Snapshot();
     }
 

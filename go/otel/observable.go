@@ -34,15 +34,58 @@ func _registerObservable(
 		return nil, false
 	}
 	registration, err := meter.RegisterCallback(func(ctx context.Context, o otelmetric.Observer) error {
-		for _, observation := range callback(ctx) {
-			attrs := make([]attribute.KeyValue, 0, len(observation.Attrs))
-			for _, a := range observation.Attrs {
-				attrs = append(attrs, _attributeFromSlogAttr(a))
-			}
-			o.ObserveFloat64(instrument, observation.Value, otelmetric.WithAttributes(attrs...))
-		}
+		_observe(o, instrument, callback(ctx))
 		return nil
 	}, instrument)
+	if err != nil {
+		return nil, false
+	}
+	return func() { _ = registration.Unregister() }, true
+}
+
+func _observe(o otelmetric.Observer, instrument otelmetric.Float64Observable, observations []telemetry.Observation) {
+	for _, observation := range observations {
+		attrs := make([]attribute.KeyValue, 0, len(observation.Attrs))
+		for _, a := range observation.Attrs {
+			attrs = append(attrs, _attributeFromSlogAttr(a))
+		}
+		o.ObserveFloat64(instrument, observation.Value, otelmetric.WithAttributes(attrs...))
+	}
+}
+
+// NewObservableGroup implements telemetry.ObservableGroupBackend.
+func (b *_backend) NewObservableGroup(
+	specs []telemetry.ObservableSpec, callback telemetry.ObservableGroupCallback,
+) (func(), bool) {
+	provider := _effectiveMeterProvider()
+	if provider == nil {
+		return nil, false
+	}
+	return _registerObservableGroup(provider.Meter("provide.telemetry"), specs, callback)
+}
+
+// _registerObservableGroup registers callback once for all the instruments;
+// OpenTelemetry then runs it once per collection.
+func _registerObservableGroup(
+	meter otelmetric.Meter, specs []telemetry.ObservableSpec, callback telemetry.ObservableGroupCallback,
+) (func(), bool) {
+	instruments := map[string]otelmetric.Float64Observable{}
+	observables := make([]otelmetric.Observable, 0, len(specs))
+	for _, spec := range specs {
+		opts := telemetry.InstrumentOptions{Description: spec.Description, Unit: spec.Unit}
+		instrument, err := _observableInstrument(meter, spec.Kind, spec.Name, opts)
+		if err != nil {
+			return nil, false
+		}
+		instruments[spec.Name] = instrument
+		observables = append(observables, instrument)
+	}
+	registration, err := meter.RegisterCallback(func(ctx context.Context, o otelmetric.Observer) error {
+		for name, observations := range callback(ctx) {
+			_observe(o, instruments[name], observations)
+		}
+		return nil
+	}, observables...)
 	if err != nil {
 		return nil, false
 	}

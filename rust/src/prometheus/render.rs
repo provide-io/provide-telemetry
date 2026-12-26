@@ -33,6 +33,8 @@ pub(crate) struct RenderOptions {
     pub(crate) strategy: String,
     pub(crate) scope_labels: bool,
     pub(crate) target_info: bool,
+    /// Serve the process series too ([`super::process`]).
+    pub(crate) runtime: bool,
 }
 
 /// Ordered label pairs. Setting an existing name replaces its value in place,
@@ -96,6 +98,8 @@ pub(crate) enum PromType {
     Counter,
     Gauge,
     Histogram,
+    #[cfg_attr(not(feature = "prometheus-client"), allow(dead_code))] // attached registries only
+    Untyped,
 }
 
 impl PromType {
@@ -104,6 +108,7 @@ impl PromType {
             Self::Counter => "counter",
             Self::Gauge => "gauge",
             Self::Histogram => "histogram",
+            Self::Untyped => "untyped",
         }
     }
 }

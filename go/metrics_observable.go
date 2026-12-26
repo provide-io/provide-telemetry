@@ -93,27 +93,44 @@ func _newObservable(kind ObservableKind, name string, callback ObservableCallbac
 	return &_observableRegistration{unregister: func() {}}
 }
 
-// _gatedCallback applies the collection-time metrics gates to callback,
-// recovers a panic, and warns once per instrument when one happens.
+// _gatedCallback applies the collection-time gates to callback and prepares
+// what it reports.
 func _gatedCallback(name string, callback ObservableCallback) ObservableCallback {
-	var warned atomic.Bool
+	collect := _collectionGate(name)
 	return func(ctx context.Context) (observations []Observation) {
-		if callback == nil || !MetricsEnabled() || !ShouldAllow(signalMetrics, "") {
-			return nil
+		if callback != nil {
+			collect(func() { observations = _admitObservations(callback(ctx)) })
+		}
+		return observations
+	}
+}
+
+// _collectionGate returns a function that runs one collection of the named
+// instrument if the metrics gates allow it. It recovers a panic, warning once.
+func _collectionGate(name string) func(run func()) {
+	var warned atomic.Bool
+	return func(run func()) {
+		if !MetricsEnabled() || !ShouldAllow(signalMetrics, "") {
+			return
 		}
 		defer func() {
 			if r := recover(); r != nil {
-				observations = nil
 				if logger := Logger(); logger != nil && warned.CompareAndSwap(false, true) {
 					logger.Warn("metrics.observable_callback_panicked",
 						slog.String("instrument", name), slog.String("panic", fmt.Sprint(r)))
 				}
 			}
 		}()
-		observations = callback(ctx)
-		for range observations {
-			_incMetricsRecorded()
-		}
-		return observations
+		run()
 	}
+}
+
+// _admitObservations counts the observations and applies the cardinality limits.
+func _admitObservations(reported []Observation) []Observation {
+	observations := make([]Observation, 0, len(reported))
+	for _, o := range reported {
+		observations = append(observations, Observation{Value: o.Value, Attrs: _guardAttrs(o.Attrs)})
+		_incMetricsRecorded()
+	}
+	return observations
 }

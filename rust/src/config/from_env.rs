@@ -167,6 +167,11 @@ impl TelemetryConfig {
                         true,
                         "PROVIDE_METRICS_PROMETHEUS_TARGET_INFO",
                     )?,
+                    runtime: parse_bool(
+                        env_value(env, &["PROVIDE_METRICS_PROMETHEUS_RUNTIME"]),
+                        false,
+                        "PROVIDE_METRICS_PROMETHEUS_RUNTIME",
+                    )?,
                     web_config: env_value(env, &["PROVIDE_METRICS_PROMETHEUS_WEB_CONFIG"]),
                 }
                 .parse()?,

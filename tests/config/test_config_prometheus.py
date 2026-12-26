@@ -88,6 +88,7 @@ def test_defaults() -> None:
         scope_labels=False,
         target_info=True,
         web_config="",
+        runtime=False,
     )
 
 
@@ -98,6 +99,7 @@ def test_scalar_settings_are_read_and_trimmed() -> None:
             "PROVIDE_METRICS_PROMETHEUS_SCOPE_LABELS": "true",
             "PROVIDE_METRICS_PROMETHEUS_TARGET_INFO": "false",
             "PROVIDE_METRICS_PROMETHEUS_WEB_CONFIG": " /etc/web.yml ",
+            "PROVIDE_METRICS_PROMETHEUS_RUNTIME": "true",
             "PROVIDE_METRICS_HEALTH_OTLP": "true",
             "PROVIDE_METRICS_PROMETHEUS_LISTEN": " TRUE ",
         }
@@ -111,6 +113,7 @@ def test_scalar_settings_are_read_and_trimmed() -> None:
         "true",
     )
     assert metrics.health_otlp is True
+    assert p.runtime is True
 
 
 @pytest.mark.parametrize(
@@ -118,11 +121,12 @@ def test_scalar_settings_are_read_and_trimmed() -> None:
     [
         "PROVIDE_METRICS_PROMETHEUS_SCOPE_LABELS",
         "PROVIDE_METRICS_PROMETHEUS_TARGET_INFO",
+        "PROVIDE_METRICS_PROMETHEUS_RUNTIME",
         "PROVIDE_METRICS_HEALTH_OTLP",
     ],
 )
 def test_invalid_bools_are_errors(key: str) -> None:
-    with pytest.raises(ConfigurationError):
+    with pytest.raises(ConfigurationError, match=key):
         TelemetryConfig.from_env({key: "maybe"})
 
 

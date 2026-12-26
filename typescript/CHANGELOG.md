@@ -28,12 +28,21 @@ Two things to know when reading it:
 
 ### Added
 
+- `attachPrometheusRegistry` and `detachPrometheusRegistry` in
+  `@provide-io/telemetry/prometheus`: the pull endpoint also serves a
+  `prom-client` registry the host owns.
+- `observableGroup`: several observable instruments from one callback that runs
+  once per collection.
+- `PROVIDE_METRICS_PROMETHEUS_RUNTIME=true` serves `process_*` and `nodejs_*`,
+  with `prom-client` installed.
 - `histogram()` takes `boundaries`, the bucket boundaries.
 - `registerHealthMetrics` in `@provide-io/telemetry/prometheus`: the
   `provide_telemetry_*` health series in a `prom-client` registry the host owns.
 
 ### Changed
 
+- Registered cardinality limits apply to every instrument's attributes without a
+  call to `guardAttributes`. A value over the limit is reported as `__overflow__`.
 - **`PROVIDE_EXPORTER_*_RETRIES` is the only retry count.** The OpenTelemetry
   exporters also resent on their own, up to five times with backoff inside one
   export, even at the default of 0 retries. Each export is now one request per

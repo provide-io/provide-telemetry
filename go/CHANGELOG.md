@@ -9,12 +9,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `otel.AttachPrometheusRegistry` and `otel.DetachPrometheusRegistry`:
+  `MetricsHandler`, `RenderPrometheus` and the listener also serve a
+  `client_golang` registry the host owns.
+- `NewObservableGroup`: several observable instruments from one callback that
+  runs once per collection. Backends opt in with `ObservableGroupBackend`.
+- `NewFloatCounter`: a counter that takes fractional amounts. Backends opt in
+  with `FloatCounterBackend`.
+- `PROVIDE_METRICS_PROMETHEUS_RUNTIME=true` serves `go_*` and `process_*`.
 - `WithBoundaries`: bucket boundaries for a histogram.
 - `otel.RegisterHealthMetrics`: the `provide_telemetry_*`
   health series in a `client_golang` registry the host owns.
 
 ### Changed
 
+- Registered cardinality limits apply to every instrument's attributes without a
+  call to `GuardAttributes`. A value over the limit is reported as `__overflow__`.
 - **`go/otel` moves to OpenTelemetry Go v1.48.0** (`otlploghttp` v0.24.0,
   `exporters/prometheus` v0.70.0, `contrib/bridges/otelslog` v0.21.1), with
   `prometheus/client_golang` v1.25.0 and `golang.org/x/crypto` v0.62.0. The

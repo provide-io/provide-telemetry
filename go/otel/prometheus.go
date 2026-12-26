@@ -113,7 +113,11 @@ func _newPrometheusReader(cfg *telemetry.TelemetryConfig) (sdkmetric.Reader, _pr
 	if err := health.Register(_newHealthCollector(telemetry.GetHealthSnapshot)); err != nil {
 		return nil, nil, err
 	}
-	return reader, _servedRegistry{Registerer: registry, Gatherer: prometheus.Gatherers{_withoutHealth{registry}, health}}, nil
+	served := _mergedGatherer{prometheus.Gatherers{_withoutHealth{registry}, health}}
+	if cfg.Metrics.Prometheus.Runtime {
+		served = append(served, _runtimeRegistry())
+	}
+	return reader, _servedRegistry{Registerer: registry, Gatherer: served}, nil
 }
 
 // _servedRegistry is what a scrape gathers: the reader's registry, filtered,
@@ -155,7 +159,8 @@ func _prometheusExporterOptions(p telemetry.PrometheusConfig, registry prometheu
 // HTTP server at whatever path the host chooses. It serves GET and HEAD only.
 // Until setup has installed a provide-telemetry MeterProvider with the
 // Prometheus reader (OTEL_METRICS_EXPORTER=prometheus), and after shutdown, it
-// answers 503 with a one-line reason.
+// answers 503 with a one-line reason, unless AttachPrometheusRegistry gave it
+// something else to serve.
 func MetricsHandler() http.Handler {
 	return http.HandlerFunc(_serveMetrics)
 }
@@ -166,12 +171,12 @@ func _serveMetrics(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	registry, reason := _currentProm()
-	if registry == nil {
+	gatherer, reason := _currentGatherer()
+	if gatherer == nil {
 		http.Error(w, reason, http.StatusServiceUnavailable)
 		return
 	}
-	promhttp.HandlerFor(registry, promhttp.HandlerOpts{ErrorHandling: promhttp.ContinueOnError}).ServeHTTP(w, r)
+	promhttp.HandlerFor(gatherer, promhttp.HandlerOpts{ErrorHandling: promhttp.ContinueOnError}).ServeHTTP(w, r)
 }
 
 // RenderPrometheus runs one collection and returns it in the Prometheus text

@@ -104,6 +104,7 @@ class PrometheusConfig:
     scope_labels: bool = False
     target_info: bool = True
     web_config: str = ""  # path to a Prometheus web config file; empty means plain HTTP
+    runtime: bool = False  # also serve prometheus_client's process, platform and GC series
 
     def __post_init__(self) -> None:
         _prom.validate_listen(self.listen)
@@ -370,6 +371,11 @@ class TelemetryConfig:
                         "PROVIDE_METRICS_PROMETHEUS_TARGET_INFO",
                     ),
                     web_config=_prom.env_str(data, "PROVIDE_METRICS_PROMETHEUS_WEB_CONFIG", ""),
+                    runtime=_parse_env_bool(
+                        data.get("PROVIDE_METRICS_PROMETHEUS_RUNTIME"),
+                        False,
+                        "PROVIDE_METRICS_PROMETHEUS_RUNTIME",
+                    ),
                 ),
             ),
             event_schema=SchemaConfig(

@@ -182,3 +182,41 @@ fn observables_report_at_each_scrape_until_unregistered() {
     crate::shutdown_telemetry(None).expect("shutdown");
     reset_telemetry_state();
 }
+
+#[test]
+fn a_spec_carries_its_description_and_unit() {
+    let spec = ObservableSpec::new("queue.depth", ObservableKind::Gauge);
+    assert_eq!(
+        spec,
+        ObservableSpec {
+            name: "queue.depth".to_string(),
+            kind: ObservableKind::Gauge,
+            description: None,
+            unit: None,
+        }
+    );
+    let spec = spec.with_description("Depth").with_unit("1");
+    assert_eq!(spec.description.as_deref(), Some("Depth"));
+    assert_eq!(spec.unit.as_deref(), Some("1"));
+}
+
+#[test]
+fn a_group_created_before_setup_never_registers() {
+    let _guard = acquire_test_state_lock();
+    reset_telemetry_state();
+    let group = observable_group(
+        vec![
+            ObservableSpec::new("a", ObservableKind::Gauge),
+            ObservableSpec::new("b", ObservableKind::Counter),
+        ],
+        || panic!("never runs"),
+    );
+    assert!(!group.registered());
+    group.unregister();
+    group.unregister();
+    assert!(!group.registered());
+    assert_eq!(
+        format!("{group:?}"),
+        "ObservableGroup { names: \"a,b\", registered: false }"
+    );
+}

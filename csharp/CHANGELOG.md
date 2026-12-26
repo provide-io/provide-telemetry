@@ -10,6 +10,12 @@ languages; this file covers only what shipped to NuGet.
 
 ### Added
 
+- `PrometheusMetrics.AttachPrometheusRegistry` and `DetachPrometheusRegistry`: the
+  pull endpoint also serves a `prometheus-net` registry the host owns.
+- `ObservableGroup`: several observable instruments from one callback that runs
+  once per collection.
+- `FloatCounter`: a counter that takes fractional amounts.
+- `PROVIDE_METRICS_PROMETHEUS_RUNTIME=true` serves `process_*` and `dotnet_*`.
 - `Histogram(name, boundaries, ...)`: bucket boundaries for a histogram.
 - `PrometheusMetrics.RegisterHealthMetrics`: the `provide_telemetry_*`
   health series in a prometheus-net registry the host owns. The OpenTelemetry
@@ -17,6 +23,8 @@ languages; this file covers only what shipped to NuGet.
 
 ### Changed
 
+- Registered cardinality limits apply to every instrument's attributes without a
+  call to `GuardAttributes`. A value over the limit is reported as `__overflow__`.
 - OpenTelemetry 1.22.0, Microsoft.Extensions 11.0.1 and BCrypt.Net-Next 4.2.1.
   The target framework is still `net10.0`.
 

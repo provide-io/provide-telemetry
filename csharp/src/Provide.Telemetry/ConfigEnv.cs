@@ -229,6 +229,7 @@ public static class ConfigEnv
         p.Translation = Trimmed("PROVIDE_METRICS_PROMETHEUS_TRANSLATION", p.Translation);
         p.ScopeLabels = EnvBool("PROVIDE_METRICS_PROMETHEUS_SCOPE_LABELS", p.ScopeLabels);
         p.TargetInfo = EnvBool("PROVIDE_METRICS_PROMETHEUS_TARGET_INFO", p.TargetInfo);
+        p.Runtime = EnvBool("PROVIDE_METRICS_PROMETHEUS_RUNTIME", p.Runtime);
         p.WebConfig = Trimmed("PROVIDE_METRICS_PROMETHEUS_WEB_CONFIG", p.WebConfig);
         PrometheusSettings.Validate(m);
     }

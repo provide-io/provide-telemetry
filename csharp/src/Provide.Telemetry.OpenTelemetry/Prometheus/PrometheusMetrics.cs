@@ -29,7 +29,7 @@ public static class PrometheusMetrics
     /// <exception cref="TelemetryError">
     /// Before setup, after shutdown, with metrics disabled, without the
     /// Prometheus reader, or when the host owns the MeterProvider; the message
-    /// names which.
+    /// names which. Never thrown while a registry is attached.
     /// </exception>
     public static PrometheusPayload RenderPrometheus(string? accept = null) => PrometheusEndpoint.Render(accept);
 
@@ -67,5 +67,33 @@ public static class PrometheusMetrics
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(prefix);
         PrometheusHostRegistry.Register(registry, prefix);
+    }
+
+    /// <summary>
+    /// Serve a prometheus-net registry the host owns from this endpoint too:
+    /// <see cref="MetricsHandler"/>, <see cref="RenderPrometheus"/> and the listener.
+    /// </summary>
+    /// <remarks>
+    /// Its families follow the SDK's, under their own names, read afresh at each
+    /// scrape. It works before setup and after shutdown, when the registry is
+    /// served alone instead of a 503. A family name already served is left out,
+    /// with one warning. Attaching a registry twice is a no-op.
+    /// <para>
+    /// prometheus-net's default registry also republishes every .NET
+    /// <c>Meter</c>, this SDK's included, under its own names; attach a custom
+    /// registry, or suppress that with <c>Metrics.SuppressDefaultMetrics</c>.
+    /// </para>
+    /// </remarks>
+    public static void AttachPrometheusRegistry(global::Prometheus.CollectorRegistry registry)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        AttachedRegistries.Attach(registry);
+    }
+
+    /// <summary>Stop serving a registry; a no-op for one that is not attached.</summary>
+    public static void DetachPrometheusRegistry(global::Prometheus.CollectorRegistry registry)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        AttachedRegistries.Detach(registry);
     }
 }

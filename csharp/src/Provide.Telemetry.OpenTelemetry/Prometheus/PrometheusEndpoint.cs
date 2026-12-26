@@ -4,6 +4,8 @@
 
 using System.Text;
 
+using global::Prometheus;
+
 using Provide.Telemetry;
 
 namespace Provide.Telemetry.OpenTelemetry.Prometheus;
@@ -38,7 +40,7 @@ internal static class PrometheusEndpoint
 
     private static readonly object Gate = new();
     private static string _status = NotSetUp;
-    private static (PrometheusPullReader Reader, RenderOptions Options)? _serving;
+    private static (PrometheusPullReader Reader, RenderOptions Options, CollectorRegistry? Runtime)? _serving;
 
     /// <summary>The current status.</summary>
     public static string Status
@@ -57,12 +59,13 @@ internal static class PrometheusEndpoint
     }
 
     /// <summary>Record that <paramref name="reader"/>, attached to the installed provider, can serve.</summary>
-    public static void MarkReady(PrometheusPullReader reader, RenderOptions options)
+    /// <param name="runtime">The process and runtime series, served as long as the reader is; null for none.</param>
+    public static void MarkReady(PrometheusPullReader reader, RenderOptions options, CollectorRegistry? runtime = null)
     {
         lock (Gate)
         {
             _status = Ready;
-            _serving = (reader, options);
+            _serving = (reader, options, runtime);
         }
     }
 
@@ -73,25 +76,38 @@ internal static class PrometheusEndpoint
         return new RenderOptions(p.Translation, p.ScopeLabels, p.TargetInfo) { Skip = PrometheusHealth.MetricNames };
     }
 
-    internal static void ResetForTests() => SetStatus(NotSetUp);
+    internal static void ResetForTests()
+    {
+        SetStatus(NotSetUp);
+        AttachedRegistries.ResetForTests();
+    }
 
     /// <summary>
-    /// Run one collection and render it, with the health families after it.
+    /// Run one collection and render it: the SDK's families, the health
+    /// families, the runtime series, then the attached registries.
     /// </summary>
+    /// <remarks>With nothing of the SDK's to serve, the attached registries are served alone.</remarks>
     /// <exception cref="TelemetryError">Nothing to serve; the message is the reason.</exception>
     public static PrometheusPayload Render(string? accept)
     {
-        (PrometheusPullReader Reader, RenderOptions Options) serving;
+        var registries = AttachedRegistries.Snapshot();
+        (PrometheusPullReader Reader, RenderOptions Options, CollectorRegistry? Runtime)? current;
         lock (Gate)
         {
-            serving = _serving ?? throw new TelemetryError(Reasons[_status]);
+            current = _serving;
+            if (current is null && registries.Count == 0) throw new TelemetryError(Reasons[_status]);
         }
         var utf8 = PrometheusRender.WantsUtf8(accept);
-        var options = serving.Options with { Utf8 = utf8 };
-        var families = PrometheusRender.FamiliesFrom(serving.Reader.Snapshot(), options);
-        families.AddRange(PrometheusHealth.Families(Health.GetHealthSnapshot()));
+        List<Family> families = [];
+        if (current is { } serving)
+        {
+            families = PrometheusRender.FamiliesFrom(serving.Reader.Snapshot(), serving.Options with { Utf8 = utf8 });
+            families.AddRange(PrometheusHealth.Families(Health.GetHealthSnapshot()));
+            if (serving.Runtime is not null) registries.Insert(0, serving.Runtime);
+        }
         return new PrometheusPayload(
-            Encoding.UTF8.GetBytes(PrometheusRender.Render(families)),
+            Encoding.UTF8.GetBytes(
+                PrometheusRender.Render(families) + AttachedRegistries.Render(registries, families.Select(f => f.Name))),
             utf8 ? PrometheusRender.ContentTypeUtf8 : PrometheusRender.ContentTypeText);
     }
 

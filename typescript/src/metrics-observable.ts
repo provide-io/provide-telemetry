@@ -15,9 +15,10 @@
 import {
   metrics,
   type Attributes,
+  type BatchObservableCallback,
   type Observable,
-  type ObservableCallback as OtelObservableCallback,
 } from '@opentelemetry/api';
+import { guardAttributes } from './cardinality.js';
 import { getConfig } from './config.js';
 import { shouldAllow } from './consent.js';
 import { _emittedField, _incrementHealth } from './health.js';
@@ -37,10 +38,28 @@ export interface Observation {
 /** Reports the current observations; may be async. */
 export type ObservableCallback = () => Iterable<Observation> | Promise<Iterable<Observation>>;
 
-type Factory =
-  'createObservableCounter' | 'createObservableGauge' | 'createObservableUpDownCounter';
+/** What an observable instrument is, as spelled in an ObservableSpec. */
+export type ObservableKind = 'counter' | 'gauge' | 'up_down_counter';
 
-/** A registered observable; unregister() stops its callback. */
+/** One instrument of an observableGroup(). */
+export interface ObservableSpec extends MetricOptions {
+  name: string;
+  kind: ObservableKind;
+}
+
+/** What a group's callback reports: each instrument's observations, by its name. */
+export type ObservableGroupResult = Record<string, Iterable<Observation>>;
+
+/** Reports the current observations of a whole group; may be async. */
+export type ObservableGroupCallback = () => ObservableGroupResult | Promise<ObservableGroupResult>;
+
+const FACTORIES = {
+  counter: 'createObservableCounter',
+  gauge: 'createObservableGauge',
+  up_down_counter: 'createObservableUpDownCounter',
+} as const;
+
+/** A registered observable, or group of them; unregister() stops its callback. */
 export class ObservableInstrument {
   readonly name: string;
   private _detach: (() => void) | undefined;
@@ -83,6 +102,9 @@ export class ObservableInstrument {
   }
 }
 
+/** An observation as handed to OpenTelemetry: within the cardinality limits. */
+type Reported = Required<Observation>;
+
 /**
  * Instrument name -> what each registered observable of that name last reported.
  *
@@ -97,11 +119,15 @@ const _reported = new Map<string, Map<ObservableInstrument, Set<string>>>();
  * Called once a run's outcome is known, never at its start: an OTLP export can
  * run the callback while a scrape is still collecting.
  */
-function recordReported(handle: ObservableInstrument, observations: Observation[]): void {
+function recordReported(
+  name: string,
+  handle: ObservableInstrument,
+  observations: Reported[],
+): void {
   if (!handle.registered) return; // unregistered while its callback was running
-  const series = new Set(observations.map((o) => _canonicalAttrsKey(o.attributes ?? {})));
-  const byHandle = _reported.get(handle.name) ?? new Map<ObservableInstrument, Set<string>>();
-  _reported.set(handle.name, byHandle.set(handle, series));
+  const series = new Set(observations.map((o) => _canonicalAttrsKey(o.attributes)));
+  const byHandle = _reported.get(name) ?? new Map<ObservableInstrument, Set<string>>();
+  _reported.set(name, byHandle.set(handle, series));
 }
 
 /** @internal Drop the series of our observables that their latest callback run did not report. */
@@ -131,54 +157,116 @@ function metricsAllowed(): boolean {
   return getConfig().metricsEnabled && shouldAllow('metrics');
 }
 
+/**
+ * Apply the cardinality limits, and count what is reported.
+ *
+ * Observations the limits turn into one series are added up, since
+ * OpenTelemetry would keep only the last; a gauge has no sum, so there it does.
+ */
+function limited(kind: ObservableKind, observations: Iterable<Observation>): Reported[] {
+  const series = new Map<string, Reported>();
+  for (const o of observations) {
+    const attributes = guardAttributes(o.attributes ?? {});
+    const key = _canonicalAttrsKey(attributes);
+    const merged = kind === 'gauge' ? undefined : series.get(key);
+    series.set(key, { value: merged ? merged.value + o.value : o.value, attributes });
+    _incrementHealth(_emittedField('metrics'));
+  }
+  return [...series.values()];
+}
+
+type Members = Map<string, { kind: ObservableKind; observable: Observable }>;
+
 function collector(
   handle: ObservableInstrument,
-  callback: ObservableCallback,
-): OtelObservableCallback {
+  members: Members,
+  callback: ObservableGroupCallback,
+): BatchObservableCallback {
+  let warned = false;
+
+  /** One run of the callback, read to the end so that a late failure reports nothing at all. */
+  async function run(): Promise<Map<string, Reported[]>> {
+    const result = new Map(
+      Object.entries(await callback()).map(([name, found]) => [name, Array.from(found)]),
+    );
+    const reported = new Map<string, Reported[]>();
+    for (const [name, observations] of result) {
+      const member = members.get(name);
+      if (member) {
+        reported.set(name, limited(member.kind, observations));
+      } else if (!warned) {
+        warned = true;
+        console.warn(
+          `[provide/telemetry] metrics.observable_group.unknown_instrument: ${name} is not in the group ${handle.name}`,
+        );
+      }
+    }
+    return reported;
+  }
+
   return async (result) => {
-    if (!metricsAllowed()) {
-      recordReported(handle, []);
-      return;
+    let reported = new Map<string, Reported[]>();
+    if (metricsAllowed()) {
+      try {
+        reported = await run();
+      } catch (err) {
+        handle._failed(err);
+      }
     }
-    let observations: Observation[];
-    try {
-      observations = Array.from(await callback());
-    } catch (err) {
-      handle._failed(err);
-      recordReported(handle, []);
-      return;
-    }
-    recordReported(handle, observations);
-    for (const o of observations) {
-      result.observe(o.value, o.attributes);
-      _incrementHealth(_emittedField('metrics'));
+    for (const [name, { observable }] of members) {
+      const observations = reported.get(name) ?? [];
+      recordReported(name, handle, observations);
+      for (const o of observations) result.observe(observable, o.value, o.attributes);
     }
   };
 }
 
+/**
+ * Register one callback that reports several observable instruments from one
+ * snapshot, keyed by instrument name, so a host takes its lock or runs its
+ * query once per collection rather than once per metric.
+ *
+ * A declared name the callback leaves out reports nothing in that collection;
+ * a name that was not declared is ignored with one warning. unregister() on the
+ * returned handle stops the callback for the whole group.
+ */
+export function observableGroup(
+  specs: readonly ObservableSpec[],
+  callback: ObservableGroupCallback,
+): ObservableInstrument {
+  const label = specs.map((spec) => spec.name).join(',');
+  const handle = new ObservableInstrument(label);
+  if (!_isLiveMeterProviderInstalled()) return handle;
+  const meter = metrics.getMeter(METER_NAME);
+  const members: Members = new Map();
+  try {
+    for (const { name, kind, ...options } of specs) {
+      members.set(name, { kind, observable: meter[FACTORIES[kind]](name, options) });
+    }
+  } catch (err) {
+    console.warn(`[provide/telemetry] metrics.observable.create_failed: ${label}: ${String(err)}`);
+    return handle;
+  }
+  const observables = [...members.values()].map((member) => member.observable);
+  const otelCallback = collector(handle, members, callback);
+  // OpenTelemetry runs a batch callback once per collection by one reader.
+  meter.addBatchObservableCallback(otelCallback, observables);
+  handle._attach(() => {
+    meter.removeBatchObservableCallback(otelCallback, observables);
+    for (const name of members.keys()) _reported.get(name)?.delete(handle);
+  });
+  for (const name of members.keys()) recordReported(name, handle, []);
+  return handle;
+}
+
+/** A single observable is a group of one. */
 function register(
-  factory: Factory,
+  kind: ObservableKind,
   name: string,
   callback: ObservableCallback,
   options?: MetricOptions,
 ): ObservableInstrument {
-  const handle = new ObservableInstrument(name);
-  if (!_isLiveMeterProviderInstalled()) return handle;
-  let instrument: Observable;
-  try {
-    instrument = metrics.getMeter(METER_NAME)[factory](name, options);
-  } catch (err) {
-    console.warn(`[provide/telemetry] metrics.observable.create_failed: ${name}: ${String(err)}`);
-    return handle;
-  }
-  const otelCallback = collector(handle, callback);
-  instrument.addCallback(otelCallback);
-  handle._attach(() => {
-    instrument.removeCallback(otelCallback);
-    _reported.get(name)?.delete(handle);
-  });
-  recordReported(handle, []);
-  return handle;
+  return observableGroup([{ ...options, name, kind }], async () => ({ [name]: await callback() }));
 }
 
 /** Register callback as a monotonic counter reporting cumulative totals. */
@@ -187,7 +275,7 @@ export function observableCounter(
   callback: ObservableCallback,
   options?: MetricOptions,
 ): ObservableInstrument {
-  return register('createObservableCounter', name, callback, options);
+  return register('counter', name, callback, options);
 }
 
 /** Register callback as a gauge; a series it stops reporting disappears from the next collection. */
@@ -196,7 +284,7 @@ export function observableGauge(
   callback: ObservableCallback,
   options?: MetricOptions,
 ): ObservableInstrument {
-  return register('createObservableGauge', name, callback, options);
+  return register('gauge', name, callback, options);
 }
 
 /** Register callback as a non-monotonic sum. */
@@ -205,5 +293,5 @@ export function observableUpDownCounter(
   callback: ObservableCallback,
   options?: MetricOptions,
 ): ObservableInstrument {
-  return register('createObservableUpDownCounter', name, callback, options);
+  return register('up_down_counter', name, callback, options);
 }

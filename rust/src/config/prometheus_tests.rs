@@ -177,6 +177,7 @@ fn defaults_match_the_spec() {
     assert_eq!(config.translation, "UnderscoreEscapingWithSuffixes");
     assert!(!config.scope_labels);
     assert!(config.target_info);
+    assert!(!config.runtime);
     assert_eq!(config.web_config, "");
 }
 
@@ -190,6 +191,7 @@ fn raw_values_are_trimmed_lowercased_and_validated() {
         translation: Some("NoTranslation"),
         scope_labels: true,
         target_info: false,
+        runtime: true,
         web_config: Some(" web.yml "),
     }
     .parse()
@@ -204,6 +206,7 @@ fn raw_values_are_trimmed_lowercased_and_validated() {
             translation: "NoTranslation".to_string(),
             scope_labels: true,
             target_info: false,
+            runtime: true,
             web_config: "web.yml".to_string(),
         }
     );
@@ -216,6 +219,7 @@ fn raw_values_are_trimmed_lowercased_and_validated() {
         translation: None,
         scope_labels: false,
         target_info: true,
+        runtime: false,
         web_config: None,
     }
     .parse()
@@ -230,6 +234,7 @@ fn raw_values_are_trimmed_lowercased_and_validated() {
         translation: None,
         scope_labels: false,
         target_info: true,
+        runtime: false,
         web_config: None,
     }
     .parse();

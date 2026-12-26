@@ -17,7 +17,7 @@ from provide.telemetry._otlp_session import single_attempt_session
 from provide.telemetry._otlp_tls import tls_ready
 from provide.telemetry._resource import build_resource
 from provide.telemetry.config import TelemetryConfig
-from provide.telemetry.metrics import _health_otlp
+from provide.telemetry.metrics import _health_otlp, _prom_registry
 from provide.telemetry.metrics import prometheus as _prometheus
 from provide.telemetry.resilience import run_with_resilience
 from provide.telemetry.resilient_exporter import wrap_exporter
@@ -148,8 +148,11 @@ def setup_metrics(config: TelemetryConfig) -> None:
         readers.append(reader_cls(wrap_exporter("metrics", raw_exporter)))
 
     pull_reader, pull_status = _prometheus_reader(config, otel_metrics)
+    runtime_series = None
     if pull_reader is not None:
         readers.append(pull_reader)
+        if config.metrics.prometheus.runtime:
+            runtime_series = _prom_registry.runtime_source()
     resource = build_resource(config, resource_cls)
     provider = provider_cls(resource=resource, metric_readers=readers)
 
@@ -162,7 +165,7 @@ def setup_metrics(config: TelemetryConfig) -> None:
             return
         otel_metrics.set_meter_provider(provider)
         if pull_reader is not None:
-            _prometheus.mark_ready(pull_reader, _prometheus.options_for(config))
+            _prometheus.mark_ready(pull_reader, _prometheus.options_for(config), runtime_series)
         else:
             _prometheus.set_status(pull_status)
         _meter_provider = provider
@@ -238,7 +241,7 @@ def _set_meter_for_test(meter: Any | None) -> None:
     _meter_global_set = False
     _setup_generation = 0
     _metrics_explicitly_disabled = False
-    _prometheus.set_status(_prometheus.NOT_SET_UP)
+    _prometheus.reset_for_tests()
 
 
 def shutdown_metrics(timeout_seconds: float | None = None) -> None:

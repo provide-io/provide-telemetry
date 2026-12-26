@@ -256,6 +256,7 @@ fn from_map_test_invalid_scalar_env_values_fail_on_their_own_fields() {
         ("PROVIDE_EXPORTER_METRICS_TIMEOUT_SECONDS", "-1"),
         ("PROVIDE_EXPORTER_LOGS_SHUTDOWN_TIMEOUT_SECONDS", "-1"),
         ("PROVIDE_LOG_OTLP_ENABLED", "maybe"),
+        ("PROVIDE_METRICS_PROMETHEUS_RUNTIME", "maybe"),
         ("PROVIDE_EXPORTER_LOGS_FAIL_OPEN", "maybe"),
         ("PROVIDE_EXPORTER_TRACES_FAIL_OPEN", "maybe"),
         ("PROVIDE_EXPORTER_METRICS_FAIL_OPEN", "maybe"),
@@ -327,5 +328,19 @@ fn from_map_test_invalid_otlp_header_env_values_are_skipped_without_failing_pars
         };
         assert_eq!(headers.get("ok").map(String::as_str), Some("value"));
         assert!(!headers.contains_key("bad"));
+    }
+}
+
+#[test]
+fn from_map_test_prometheus_runtime_is_opt_in() {
+    for (vars, expected) in [
+        (env_map(&[]), false),
+        (
+            env_map(&[("PROVIDE_METRICS_PROMETHEUS_RUNTIME", "true")]),
+            true,
+        ),
+    ] {
+        let cfg = TelemetryConfig::from_map(&vars).expect("valid config");
+        assert_eq!(cfg.metrics.prometheus.runtime, expected);
     }
 }

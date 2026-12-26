@@ -57,7 +57,8 @@ export type Sample = [string, Labels, number];
 /** One metric family: a translated name, a Prometheus type and its samples. */
 export interface Family {
   name: string;
-  kind: 'counter' | 'gauge' | 'histogram';
+  /** summary comes only from an attached registry; no OTel instrument maps to it. */
+  kind: 'counter' | 'gauge' | 'histogram' | 'summary';
   help: string;
   samples: Sample[];
 }

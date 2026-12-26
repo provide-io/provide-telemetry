@@ -88,6 +88,7 @@ public sealed class PrometheusConfigTests
         Assert.Equal("UnderscoreEscapingWithSuffixes", m.Prometheus.Translation);
         Assert.False(m.Prometheus.ScopeLabels);
         Assert.True(m.Prometheus.TargetInfo);
+        Assert.False(m.Prometheus.Runtime);
         Assert.Equal("", m.Prometheus.WebConfig);
     }
 
@@ -104,6 +105,7 @@ public sealed class PrometheusConfigTests
             ["PROVIDE_METRICS_PROMETHEUS_TRANSLATION"] = " NoTranslation ",
             ["PROVIDE_METRICS_PROMETHEUS_SCOPE_LABELS"] = "true",
             ["PROVIDE_METRICS_PROMETHEUS_TARGET_INFO"] = "false",
+            ["PROVIDE_METRICS_PROMETHEUS_RUNTIME"] = "true",
             ["PROVIDE_METRICS_PROMETHEUS_WEB_CONFIG"] = " /etc/web.yml ",
         });
         var m = ConfigEnv.ConfigFromEnv().Metrics;
@@ -115,6 +117,7 @@ public sealed class PrometheusConfigTests
         Assert.Equal("NoTranslation", m.Prometheus.Translation);
         Assert.True(m.Prometheus.ScopeLabels);
         Assert.False(m.Prometheus.TargetInfo);
+        Assert.True(m.Prometheus.Runtime);
         Assert.Equal("/etc/web.yml", m.Prometheus.WebConfig);
     }
 
