@@ -78,7 +78,7 @@ def test_runtime_probe_shared_resolves_aliased_parity_module() -> None:
     spec.loader.exec_module(aliased)
 
     sentinel = frozenset({"sentinel_for_regression_9"})
-    aliased._OTEL_REQUIRED_CASE_IDS = sentinel  # type: ignore[attr-defined]  # ty: ignore[unresolved-attribute]
+    aliased._OTEL_REQUIRED_CASE_IDS = sentinel  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
 
     # Hide ALL existing parity_probe_support copies (canonical + any
     # aliases that other tests loaded via importlib.util) so the alias
@@ -140,7 +140,7 @@ def test_runtime_probe_shared_prefers_canonical_when_both_loaded() -> None:
         aliased = importlib.util.module_from_spec(spec)
         sys.modules["aliased_pps_for_test_2"] = aliased
         spec.loader.exec_module(aliased)
-        aliased._OTEL_REQUIRED_CASE_IDS = frozenset({"alias_sentinel"})  # type: ignore[attr-defined]  # ty: ignore[unresolved-attribute]
+        aliased._OTEL_REQUIRED_CASE_IDS = frozenset({"alias_sentinel"})  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
 
         try:
             import _runtime_probe

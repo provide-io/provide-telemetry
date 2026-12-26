@@ -211,13 +211,16 @@ def test_setup_metrics_with_otel(monkeypatch: pytest.MonkeyPatch) -> None:
     # Bypass the resilient-export wrapper so reader_cls sees the raw exporter —
     # the wrapping behavior is covered by tests/resilience/test_resilient_exporter.py.
     monkeypatch.setattr(provider_mod, "wrap_exporter", lambda _sig, inner: inner)
+    monkeypatch.setattr(provider_mod, "single_attempt_session", lambda signal: f"{signal}-session")
     cfg = TelemetryConfig.from_env({"OTEL_EXPORTER_OTLP_ENDPOINT": "http://metrics"})
     setup_metrics(cfg)
     resource_cls.create.assert_called_once_with(
         {"service.name": "provide-service", "deployment.environment": "dev", "service.version": "0.0.0"}
     )
     provider_cls.assert_called_once_with(resource="res", metric_readers=["reader"])
-    exporter_cls.assert_called_once_with(endpoint="http://metrics/v1/metrics", headers={}, timeout=10.0)
+    exporter_cls.assert_called_once_with(
+        endpoint="http://metrics/v1/metrics", headers={}, timeout=10.0, session="metrics-session"
+    )
     reader_cls.assert_called_once_with("exporter")
     mock_otel.set_meter_provider.assert_called_once_with("provider")
     mock_otel.get_meter.assert_called_once_with("provide.telemetry")

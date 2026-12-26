@@ -30,6 +30,30 @@ export interface ResilientExportable {
 /** OTel ExportResultCode.FAILED value (kept inline so this file has no runtime OTel import). */
 const EXPORT_RESULT_FAILED = 1;
 
+/** The private OTLP exporter fields that hold its built-in retry loop. */
+interface RetryingOtlpExporter {
+  _delegate?: { _transport?: { _transport?: { send?: unknown } } };
+}
+
+/**
+ * Take the OTLP exporter's own retry loop out of the path, so that one
+ * `export()` is one request.
+ *
+ * `@opentelemetry/otlp-exporter-base` always wraps its HTTP transport in one
+ * that resends up to five times, and has no option to turn that off. With it in
+ * place `PROVIDE_EXPORTER_*_RETRIES=0` still retried, and the hidden backoff
+ * used up the flush deadline. `runWithResilience` is the only owner of retries.
+ *
+ * The fields are private upstream, so anything that does not have exactly this
+ * shape is left alone. `tests/otlp-single-attempt.test.ts` runs the real
+ * exporters and fails if an upgrade changes the shape.
+ */
+function removeBuiltInRetry(exporter: object): void {
+  const delegate = (exporter as RetryingOtlpExporter)._delegate;
+  const direct = delegate?._transport?._transport;
+  if (delegate && typeof direct?.send === 'function') delegate._transport = direct as object;
+}
+
 /**
  * Wrap `inner` so every `export()` call applies the resilience policy for
  * `signal`. The callback contract is preserved: on fail-open drop or an
@@ -37,6 +61,7 @@ const EXPORT_RESULT_FAILED = 1;
  * ExportResult so OTel's batch processor records the drop instead of hanging.
  */
 export function wrapResilientExporter<T extends ResilientExportable>(signal: string, inner: T): T {
+  removeBuiltInRetry(inner);
   const wrapped: ResilientExportable = {
     export(items, resultCallback) {
       // Convert the callback-based inner.export into a Promise so we can hand

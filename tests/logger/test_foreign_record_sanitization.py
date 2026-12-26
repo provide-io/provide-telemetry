@@ -141,9 +141,13 @@ def test_a_pipeline_record_is_not_processed_twice(_clean_root: None) -> None:
 
 @pytest.mark.otel
 def test_a_third_party_record_is_redacted_before_the_otel_handler() -> None:
-    pytest.importorskip("opentelemetry.sdk._logs")
-    from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
-    from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter, SimpleLogRecordProcessor
+    # The handler setup_telemetry() installs: the SDK lost its own LoggingHandler
+    # in OTel 1.46, where the logs modules also took their stable names.
+    pytest.importorskip("opentelemetry.sdk.logs")
+    pytest.importorskip("opentelemetry.instrumentation.logging.handler")
+    from opentelemetry.instrumentation.logging.handler import LoggingHandler
+    from opentelemetry.sdk.logs import LoggerProvider
+    from opentelemetry.sdk.logs.export import InMemoryLogRecordExporter, SimpleLogRecordProcessor
 
     exporter = InMemoryLogRecordExporter()
     provider = LoggerProvider()

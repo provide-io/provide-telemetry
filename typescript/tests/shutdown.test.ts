@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { context, metrics, trace } from '@opentelemetry/api';
-import { logs } from '@opentelemetry/api-logs';
+import { context, logs, metrics, trace } from '@opentelemetry/api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   _areProvidersRegistered,
@@ -205,7 +204,7 @@ describe('shutdownTelemetry', () => {
     expect(context.setGlobalContextManager(contextManager as never)).toBe(true);
     expect(trace.setGlobalTracerProvider(tracerProvider as never)).toBe(true);
     expect(metrics.setGlobalMeterProvider(meterProvider as never)).toBe(true);
-    expect(logs.setGlobalLoggerProvider(loggerProvider as never)).toBe(loggerProvider);
+    expect(logs.setGlobalLoggerProvider(loggerProvider as never)).toBe(true);
 
     await shutdownTelemetry();
 
@@ -213,9 +212,8 @@ describe('shutdownTelemetry', () => {
     expect(trace.setGlobalTracerProvider({ getTracer: vi.fn() } as never)).toBe(true);
     expect(metrics.setGlobalMeterProvider({ getMeter: vi.fn() } as never)).toBe(true);
     const replacementLoggerProvider = { getLogger: vi.fn() };
-    expect(logs.setGlobalLoggerProvider(replacementLoggerProvider as never)).toBe(
-      replacementLoggerProvider,
-    );
+    // Registration is first-wins: true here proves shutdown cleared the global.
+    expect(logs.setGlobalLoggerProvider(replacementLoggerProvider as never)).toBe(true);
   });
 });
 

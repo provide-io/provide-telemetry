@@ -18,7 +18,7 @@
  * Mirrors tests/fuzz in Python, go/fuzz_test.go and rust/tests/fuzz_test.rs.
  */
 
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { extractW3cContext, parseBaggage } from '../../src/propagation.js';
 

@@ -11,10 +11,10 @@
  */
 
 import {
-  BasicTracerProvider,
+  TracerProvider,
   InMemorySpanExporter,
   SimpleSpanProcessor,
-} from '@opentelemetry/sdk-trace-base';
+} from '@opentelemetry/sdk-trace';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import { context, metrics, trace } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
@@ -30,7 +30,7 @@ import { registerOtelProviders } from '../../src/otel.js';
 // ── Shared provider setup ──────────────────────────────────────────────────────
 
 let spanExporter: InMemorySpanExporter;
-let tracerProvider: BasicTracerProvider;
+let tracerProvider: TracerProvider;
 
 function setupTracerProvider(): void {
   const ctxMgr = new AsyncLocalStorageContextManager();
@@ -38,9 +38,9 @@ function setupTracerProvider(): void {
   context.setGlobalContextManager(ctxMgr);
 
   spanExporter = new InMemorySpanExporter();
-  tracerProvider = new BasicTracerProvider({
+  tracerProvider = new TracerProvider({
     resource: resourceFromAttributes({ 'service.name': 'otel-test' }),
-    spanProcessors: [new SimpleSpanProcessor(spanExporter)],
+    spanProcessors: [new SimpleSpanProcessor({ exporter: spanExporter })],
   });
   trace.setGlobalTracerProvider(tracerProvider);
 }

@@ -6,6 +6,24 @@ languages; this file covers only what shipped to NuGet.
 
 ---
 
+## [Unreleased]
+
+### Changed
+
+- OpenTelemetry 1.22.0, Microsoft.Extensions 11.0.1 and BCrypt.Net-Next 4.2.1.
+  The target framework is still `net10.0`.
+
+### Fixed
+
+- An OTLP header value containing `,` or `%` reaches the collector intact. The
+  exporter takes headers as one comma-separated, percent-encoded string, and
+  values were passed to it unencoded.
+
+### Security
+
+- YamlDotNet 18.1.2 replaces 16.3.0, which has a high-severity advisory
+  (GHSA-r5w3-c3gf-w53h).
+
 ## [0.9.0] — 2026-09-03
 
 ### Breaking

@@ -10,6 +10,24 @@ NuGet `Provide.Telemetry` — share a version number.
 
 ## [Unreleased]
 
+### Breaking
+
+No existing public API changed in any of the five packages. What changed is
+which OpenTelemetry releases they work with.
+
+- **Python: the `otel` extra needs OpenTelemetry 1.46 or newer** (it was 1.27).
+  1.46 declared the logs signal stable: its modules lost their leading
+  underscore, and `LoggingHandler` left the SDK for
+  `opentelemetry-instrumentation-logging`, which the extra already installs. An
+  environment with the SDK but without that package now logs
+  `otel.logs.handler_unavailable` and exports no logs.
+- **TypeScript: OpenTelemetry JS 3.x is required for OTLP export**, along with
+  `@opentelemetry/api` 1.10 and Node.js 22.15. Install
+  `@opentelemetry/sdk-trace` in place of `@opentelemetry/sdk-trace-base`, and
+  drop `@opentelemetry/api-logs`: the logs API is part of `@opentelemetry/api`.
+  A host that still registers its logger provider through `api-logs` no longer
+  shares the logs global with this library.
+
 ### Added
 
 - **Go: `LogDepth` names the caller of a logging adapter.** With
@@ -21,6 +39,44 @@ NuGet `Provide.Telemetry` — share a version number.
   whoever called it. `slog.NewLogLogger` already does this for the standard
   library's `log`. `callsite_fields.record_fields.adapters` in
   `spec/telemetry-api.yaml` describes how each SDK finds an adapter's caller.
+
+### Changed
+
+- **`PROVIDE_EXPORTER_*_RETRIES` is now the only retry count, in all five
+  languages.** The OpenTelemetry exporters for Python, TypeScript and Go also
+  retried on their own, inside a single export: a 429, 502, 503 or 504, or a
+  failed connection, was resent with backoff until the export timeout even at
+  the default of 0 retries. An unreachable collector therefore used up the whole
+  flush deadline. Each export is now one request per configured attempt.
+  **If you relied on the built-in retries, set `PROVIDE_EXPORTER_LOGS_RETRIES`,
+  `PROVIDE_EXPORTER_TRACES_RETRIES` and `PROVIDE_EXPORTER_METRICS_RETRIES`:**
+  at 0, a batch that meets one transient error is dropped and counted.
+- **Go: OpenTelemetry Go 1.48.**
+- **C#: OpenTelemetry 1.22 and Microsoft.Extensions 11.0.1.** The target
+  framework is still `net10.0`.
+- Every other dependency moved to its latest compatible release, `serde-saphyr`
+  3 in Rust and `client_golang` 1.25 in Go among them.
+
+### Fixed
+
+- **Python: a failed OTLP export is counted and retried.** The exporters report a
+  failed request by returning `FAILURE`, which the resilience policy read as a
+  success: `PROVIDE_EXPORTER_*_RETRIES` had no effect on it, and
+  `export_failures_*` stayed at 0 while every batch was lost.
+- **Python and TypeScript: an exporter timeout of 0 no longer breaks export.** It
+  turns the policy timeout off, but it was also passed to the OpenTelemetry
+  exporter, which rejects it. The exporter now uses its own default instead.
+- **TypeScript: a series an observable stops reporting leaves the scrape.** The
+  callback for a deleted item stopped reporting it, but Prometheus kept getting
+  its last value until the process ended. The other four languages already
+  dropped it.
+- **C#: an OTLP header value containing `,` or `%` reaches the collector
+  intact.** A comma used to end the value and start another header.
+
+### Security
+
+- **C#: YamlDotNet 18.1.2** replaces 16.3.0, which has a high-severity advisory
+  (GHSA-r5w3-c3gf-w53h).
 
 ## [0.11.0] — 2026-10-13
 

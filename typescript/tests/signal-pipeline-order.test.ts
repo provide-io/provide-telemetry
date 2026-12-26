@@ -29,16 +29,20 @@ vi.mock('@opentelemetry/sdk-logs', () => ({
 vi.mock('@opentelemetry/exporter-logs-otlp-http', () => ({
   OTLPLogExporter: vi.fn(),
 }));
-vi.mock('@opentelemetry/api-logs', () => ({
+// The logs API is part of @opentelemetry/api (>= 1.10); only its `logs` global
+// is stubbed, the rest of the API stays real.
+vi.mock('@opentelemetry/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@opentelemetry/api')>()),
   logs: {
     setGlobalLoggerProvider: vi.fn(),
     getLogger: vi.fn(),
+    disable: vi.fn(),
   },
 }));
 
 import { LoggerProvider, BatchLogRecordProcessor } from '@opentelemetry/sdk-logs';
 import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-http';
-import { logs } from '@opentelemetry/api-logs';
+import { logs } from '@opentelemetry/api';
 import { specFixturePath } from './support/spec-fixtures.js';
 import { _resetBackpressureForTests, setQueuePolicy, tryAcquire } from '../src/backpressure.js';
 import { _resetConfig, setupTelemetry } from '../src/config.js';

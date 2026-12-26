@@ -72,6 +72,41 @@ public sealed class WireDeliveryTests : IDisposable
         Assert.Equal("wire-secret-token", logs!.Headers["api-key"]);
     }
 
+    // The exporter's Headers option is a comma-separated, percent-decoded
+    // string, so a value carrying one of its own delimiters has to be escaped
+    // on the way in or it arrives rewritten: "%41" as "A", and a comma as the
+    // start of a second header. The other SDKs hand their exporters a map and
+    // send every value verbatim; this pins the same bytes on the wire here.
+    [Theory]
+    [InlineData("Basic dXNlcjpwYXNz==")]
+    [InlineData("a,b")]
+    [InlineData("a,x-injected=b")]
+    [InlineData("100%")]
+    [InlineData("literal%41%2Cescape")]
+    [InlineData("a+b c")]
+    public void AHeaderValueReachesTheWireVerbatim(string value)
+    {
+        var config = WiredConfig();
+        config.Logging.OtlpHeaders["x-verbatim"] = value;
+        ProvideTelemetry.SetupTelemetry(config);
+        try
+        {
+            ProvideTelemetry.GetLogger("wire").Info("wire.header.verbatim");
+            ProvideTelemetry.FlushTelemetry(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            ProvideTelemetry.ShutdownTelemetry();
+        }
+
+        var logs = _collector.WaitFor("/v1/logs", Wait);
+
+        Assert.NotNull(logs);
+        Assert.Equal(value, logs!.Headers["x-verbatim"]);
+        Assert.False(logs.Headers.ContainsKey("x-injected"));
+        Assert.Equal("wire-secret-token", logs.Headers["api-key"]);
+    }
+
     [Fact]
     public void TheLogExportCarriesMessageScopeAttributesAndService()
     {

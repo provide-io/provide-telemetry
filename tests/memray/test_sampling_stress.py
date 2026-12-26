@@ -26,7 +26,7 @@ def test_sampling_stress(
     """Stress test sampling decisions with memray profiling.
 
     This bucket measures imports more than it measures sampling. The script runs
-    500k decisions and the whole process still allocates under 10k times,
+    500k decisions and the whole process still allocates under 20k times,
     because the sampling path allocates essentially nothing — so the total is
     dominated by module import: dataclasses._create_fn, importlib's bytecode
     compile and attrs class building account for most of it.
@@ -34,7 +34,9 @@ def test_sampling_stress(
     That makes the 15% tolerance largely a dependency-drift detector. The
     baseline was reseeded from 7474 to 9524 when it failed at +27% with both
     sampling.py and the stress script byte-identical to main; the growth was in
-    what the imports cost, not in the code under test. Read a future failure the
+    what the imports cost, not in the code under test. It went to 19526 with
+    memray 1.21, which reports about 11,500 more allocations for the same run
+    than memray 1.20 does (every small bucket moved by that much). Read a future failure the
     same way — check whether the top allocating locations are in
     provide.telemetry before calling it a regression. It still earns its place
     as a canary: if sampling ever starts allocating per decision, 500k

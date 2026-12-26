@@ -310,35 +310,6 @@ def test_unregistered_signal_samples_rather_than_dropping() -> None:
     assert sampling_mod._should_sample_unchecked("not-a-signal") is True
 
 
-# ── resilient_exporter: OTel version shim ───────────────────────────────────
-
-
-def test_log_export_result_prefers_the_current_otel_name() -> None:
-    """OTel >= 1.42 exposes LogRecordExportResult; it must win when present."""
-    from provide.telemetry.resilient_exporter import _resolve_log_export_result
-
-    assert _resolve_log_export_result({"LogRecordExportResult": "new", "LogExportResult": "old"}) == "new"
-
-
-def test_log_export_result_falls_back_to_the_deprecated_name() -> None:
-    """On the supported floor (1.27) only the old name exists."""
-    from provide.telemetry.resilient_exporter import _resolve_log_export_result
-
-    assert _resolve_log_export_result({"LogExportResult": "old"}) == "old"
-
-
-def test_log_export_result_raises_when_neither_name_exists() -> None:
-    """A future SDK dropping both names must fail loudly, not silently.
-
-    The `or` must not become `and`: with `and` a present new name would be
-    discarded in favour of indexing the old one.
-    """
-    from provide.telemetry.resilient_exporter import _resolve_log_export_result
-
-    with pytest.raises(KeyError):
-        _resolve_log_export_result({})
-
-
 def _record_and_pass(sink: list[Any]) -> Any:
     def _fn(_signal: str, key: Any) -> bool:
         sink.append(key)

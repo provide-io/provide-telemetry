@@ -4,6 +4,12 @@
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  // Legacy (experimentalDecorators) lowering, stated here because Vite >= 8.1
+  // only applies a tsconfig's compilerOptions to files its `include` matches.
+  // tsconfig.json includes src/ alone, so decorators written in tests/ were
+  // lowered as TC39 standard decorators and traceDecorator — a legacy method
+  // decorator — received no descriptor. This is what pinned vite to ~8.0.
+  oxc: { decorator: { legacy: true } },
   test: {
     globals: true,
     environment: 'happy-dom',

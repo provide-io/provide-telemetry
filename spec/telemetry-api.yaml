@@ -1299,6 +1299,7 @@ prometheus_metrics:
     - "A callback reports zero or more (value, attributes) observations per collection: each scrape for Prometheus, each export interval for OTLP."
     - "A callback that raises or panics contributes no observations for that collection and never fails the collection or the scrape. The SDK logs one warning per instrument, not one per collection."
     - "Observations obey the metrics gates that apply at collection time: none when metrics are disabled or consent denies metrics. They are not sampled and do not take backpressure tickets, since each is a snapshot rather than an event."
+    - "A series the latest callback run did not report is absent from the next Prometheus scrape, for all three kinds, even where the OpenTelemetry SDK keeps it in a cumulative collection."
     - "Registration returns a handle whose unregister stops the callback; unregistering twice is a no-op."
     - "Like the synchronous instruments, an observable binds to the provider live at creation. Created before setup, or with no provider, its callback is never invoked and unregister is a no-op, so create observables after setup."
 

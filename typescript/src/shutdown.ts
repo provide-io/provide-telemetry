@@ -17,7 +17,7 @@
  * does not prevent the others from draining.
  */
 
-import { context, metrics, trace } from '@opentelemetry/api';
+import { context, logs, metrics, trace } from '@opentelemetry/api';
 import { getConfig } from './config.js';
 import { _clearProviderState } from './runtime.js';
 import {
@@ -30,20 +30,17 @@ import {
 import { _asyncBlockingRiskField, _incrementHealth } from './health.js';
 import { _resetRootLogger } from './logger.js';
 import { _resetOtelLogProviderForTests } from './otel-logs.js';
-import { dynImportOtel } from './otel-dynimport.js';
 import { SHUT_DOWN, setPullStatus } from './prom-pull.js';
 import { stopPrometheusListener } from './prom-setup.js';
 
-async function disableInstalledOtelGlobals(): Promise<void> {
+// The logs global is part of @opentelemetry/api (>= 1.10), a hard dependency,
+// so it is disabled alongside the other three rather than behind an optional
+// import of the former @opentelemetry/api-logs peer.
+function disableInstalledOtelGlobals(): void {
   trace.disable();
   metrics.disable();
   context.disable();
-  try {
-    const { logs } = await dynImportOtel('@opentelemetry/api-logs');
-    logs.disable();
-  } catch {
-    // Optional peer dep not installed.
-  }
+  logs.disable();
 }
 
 /** Sentinel returned by the deadline race when `op` settled before the timer. */
@@ -354,7 +351,7 @@ export async function shutdownTelemetry(timeoutMs?: number): Promise<void> {
   const providers = _getRegisteredProviders();
   const deadlineMs = timeoutMs ?? getConfig().exporterLogsShutdownTimeoutMs;
   await Promise.allSettled(providers.map((p) => flushAndShutdownProvider(p, deadlineMs)));
-  await disableInstalledOtelGlobals();
+  disableInstalledOtelGlobals();
   _resetOtelLogProviderForTests();
   _clearProviderState();
   _resetRootLogger();

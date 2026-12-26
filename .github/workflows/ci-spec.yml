@@ -11,6 +11,7 @@ on:
       - "go/**"
       - "rust/**"
       - "csharp/**"
+      - "global.json"
       - "VERSION"
       - "typescript/package.json"
       - "typescript/package-lock.json"

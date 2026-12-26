@@ -126,6 +126,7 @@ def test_real_otel_span_records_exception() -> None:
             span.record_exception(ValueError("test error"))
             span.set_status(otel_trace.StatusCode.ERROR, "test error")
             # Verify error status was set on the span
+            assert isinstance(span, sdk_trace.ReadableSpan)
             assert span.status.status_code == otel_trace.StatusCode.ERROR
             raise ValueError("test error")
     finally:

@@ -215,6 +215,9 @@ def test_the_default_seams_are_the_provider_functions() -> None:
     assert vars(obs)["_load_otel_metrics_api"] is provider_mod._load_otel_metrics_api
 
 
+_CREATE_NAMES = ("observable_counter", "observable_gauge", "observable_up_down_counter")
+
+
 @pytest.mark.otel
 def test_observables_reach_the_real_sdk() -> None:
     pytest.importorskip("opentelemetry.sdk.metrics")
@@ -249,5 +252,12 @@ def test_observables_reach_the_real_sdk() -> None:
         assert [p.value for p in first["in.flight"]] == [-2]
         handle.unregister()
         assert "jobs.done" not in points() or points()["jobs.done"] == []
+
+        vms = ["a", "b"]
+        for create in (obs.observable_counter, obs.observable_gauge, obs.observable_up_down_counter):
+            create(create.__name__, lambda: [obs.Observation(1, {"vm": vm}) for vm in vms])
+        assert [len(points()[name]) for name in _CREATE_NAMES] == [2, 2, 2]
+        vms.remove("b")  # a series the callback stops reporting is gone from the next collection
+        assert [len(points()[name]) for name in _CREATE_NAMES] == [1, 1, 1]
     finally:
         provider_mod._meter_provider = None

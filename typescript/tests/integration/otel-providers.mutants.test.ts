@@ -17,8 +17,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { context, metrics, trace } from '@opentelemetry/api';
 
-vi.mock('@opentelemetry/sdk-trace-base', () => ({
-  BasicTracerProvider: vi.fn(),
+vi.mock('@opentelemetry/sdk-trace', () => ({
+  TracerProvider: vi.fn(),
   BatchSpanProcessor: vi.fn(),
   ParentBasedSampler: vi.fn(),
   TraceIdRatioBasedSampler: vi.fn(),
@@ -50,28 +50,32 @@ vi.mock('@opentelemetry/sdk-logs', () => ({
 vi.mock('@opentelemetry/exporter-logs-otlp-http', () => ({
   OTLPLogExporter: vi.fn(),
 }));
-vi.mock('@opentelemetry/api-logs', () => ({
+// The logs API is part of @opentelemetry/api (>= 1.10); only its `logs` global
+// is stubbed, the rest of the API stays real.
+vi.mock('@opentelemetry/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@opentelemetry/api')>()),
   logs: {
     setGlobalLoggerProvider: vi.fn(),
     getLogger: vi.fn(),
+    disable: vi.fn(),
   },
 }));
 
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import {
-  BasicTracerProvider,
+  TracerProvider,
   BatchSpanProcessor,
   ParentBasedSampler,
   TraceIdRatioBasedSampler,
   AlwaysOffSampler,
-} from '@opentelemetry/sdk-trace-base';
+} from '@opentelemetry/sdk-trace';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import { MeterProvider, PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
 import { LoggerProvider, BatchLogRecordProcessor } from '@opentelemetry/sdk-logs';
 import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-http';
-import { logs } from '@opentelemetry/api-logs';
+import { logs } from '@opentelemetry/api';
 import { _resetConfig, getConfig, setupTelemetry } from '../../src/config.js';
 import { _resetHealthForTests, getHealthSnapshot } from '../../src/health.js';
 import { _resetResilienceForTests } from '../../src/resilience.js';
@@ -122,7 +126,7 @@ describe('registerOtelProviders — mutation pins', () => {
     _resetHealthForTests();
     _resetResilienceForTests();
     vi.clearAllMocks();
-    vi.mocked(BasicTracerProvider).mockImplementation(function () {
+    vi.mocked(TracerProvider).mockImplementation(function () {
       return { shutdown: async () => {}, forceFlush: async () => {} };
     } as never);
     vi.mocked(BatchSpanProcessor).mockImplementation(function () {
@@ -298,7 +302,7 @@ describe('registerOtelProviders — mutation pins', () => {
     const traceProvider = { shutdown: async () => {}, forceFlush: async () => {} };
     const meterProvider = { shutdown: async () => {}, forceFlush: async () => {} };
     const logProvider = { shutdown: async () => {}, forceFlush: async () => {} };
-    vi.mocked(BasicTracerProvider).mockImplementation(function () {
+    vi.mocked(TracerProvider).mockImplementation(function () {
       return traceProvider;
     } as never);
     vi.mocked(MeterProvider).mockImplementation(function () {

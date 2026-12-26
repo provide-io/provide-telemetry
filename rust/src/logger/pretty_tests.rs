@@ -68,6 +68,19 @@ fn pretty_test_non_tty_path_emits_no_ansi_escapes() {
 }
 
 #[test]
+fn pretty_test_an_empty_target_renders_no_logger_name() {
+    let _guard = acquire_test_state_lock();
+    reset_state();
+    let mut event = sample_event("INFO");
+    event.target = String::new();
+
+    let line = format_pretty_line_with_colors(&event, &LoggingConfig::default(), false);
+
+    assert!(line.contains("pretty.message"));
+    assert!(!line.contains("logger_name"), "{line}");
+}
+
+#[test]
 fn pretty_test_logger_name_is_rendered_as_key_value() {
     let _guard = acquire_test_state_lock();
     reset_state();

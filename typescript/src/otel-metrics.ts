@@ -81,7 +81,8 @@ export async function setupOtelMeterProvider(
       const rawMetricExporter = new OTLPMetricExporter({
         url: otlpEndpoint,
         headers: cfg.otlpMetricsHeaders ?? headers,
-        timeoutMillis: cfg.exporterMetricsTimeoutMs,
+        // 0 means no policy timeout; the exporter rejects it, so use its default.
+        timeoutMillis: cfg.exporterMetricsTimeoutMs || undefined,
       });
       // Wrap so every batch export applies retry/timeout/circuit-breaker policy.
       const exporter = wrapResilientExporter('metrics', rawMetricExporter);

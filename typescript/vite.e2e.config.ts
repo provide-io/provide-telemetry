@@ -16,7 +16,6 @@ import { defineConfig, type Plugin } from 'vite';
 // Every optional peer dep that src/otel-dynimport.ts may load at runtime.
 // Keep in sync with the dynImportOtel() call sites in src/.
 const OTEL_PEER_DEPS = [
-  '@opentelemetry/api-logs',
   '@opentelemetry/context-async-hooks',
   '@opentelemetry/exporter-logs-otlp-http',
   '@opentelemetry/exporter-metrics-otlp-http',
@@ -24,7 +23,7 @@ const OTEL_PEER_DEPS = [
   '@opentelemetry/resources',
   '@opentelemetry/sdk-logs',
   '@opentelemetry/sdk-metrics',
-  '@opentelemetry/sdk-trace-base',
+  '@opentelemetry/sdk-trace',
 ];
 
 // dynImportOtel() routes optional imports through a *variable* specifier so

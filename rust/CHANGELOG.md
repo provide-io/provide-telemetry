@@ -9,6 +9,11 @@ they contained.
 
 ## [Unreleased]
 
+### Changed
+
+- Dependencies moved to their latest releases, `serde-saphyr` 3 among them. It
+  reads the Prometheus listener's web config, whose format is unchanged.
+
 ## [0.10.0] — 2026-09-03
 
 ### Added

@@ -87,7 +87,7 @@ async function main(): Promise<void> {
   if (!capturedTraceId) throw new Error('trace_id was never captured');
 
   // Force-flush: drain the BatchSpanProcessor and shut down.
-  // trace.getTracerProvider() returns a ProxyTracerProvider; the real BasicTracerProvider
+  // trace.getTracerProvider() returns a ProxyTracerProvider; the real SDK TracerProvider
   // (which has forceFlush/shutdown) is accessible via getDelegate().
   const proxy = trace.getTracerProvider() as { getDelegate?: () => unknown };
   const provider = (proxy.getDelegate?.() ?? proxy) as {

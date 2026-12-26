@@ -1,10 +1,10 @@
 {
   "backpressure_total_allocations": 107057,
-  "endpoint_total_allocations": 9609,
+  "endpoint_total_allocations": 19148,
   "logging_total_allocations": 507739,
-  "metrics_total_allocations": 12025,
+  "metrics_total_allocations": 20824,
   "pii_total_allocations": 407485,
   "propagation_total_allocations": 1010763,
-  "sampling_total_allocations": 9524,
-  "tracing_total_allocations": 11302
+  "sampling_total_allocations": 19526,
+  "tracing_total_allocations": 19995
 }
