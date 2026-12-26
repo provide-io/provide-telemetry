@@ -182,7 +182,7 @@ func RunWithResilience(ctx context.Context, signal string, fn func(context.Conte
 	}
 
 	var lastErr error
-	for attempt := 0; attempt < attempts; attempt++ {
+	for attempt := range attempts {
 		if attempt > 0 {
 			_incRetries(signal)
 			time.Sleep(_secondsToDuration(policy.BackoffSeconds))

@@ -24,16 +24,11 @@ type RuntimeStatus struct {
 // GetRuntimeStatus returns current signal enablement, provider install state,
 // fallback mode, and the last setup error if any.
 func GetRuntimeStatus() RuntimeStatus {
-	_setupMu.Lock()
-	setupDone := _setupDone
-	cfg := cloneTelemetryConfig(_runtimeCfg)
-	providers := _providerStatusLocked()
-	_setupMu.Unlock()
+	setupDone, cfg, providers := _setupSnapshot()
 
 	if cfg == nil {
 		var err error
-		cfg, err = ConfigFromEnv()
-		if err != nil || cfg == nil {
+		if cfg, err = ConfigFromEnv(); err != nil {
 			cfg = DefaultTelemetryConfig()
 		}
 	}
@@ -53,4 +48,13 @@ func GetRuntimeStatus() RuntimeStatus {
 		},
 		SetupError: GetHealthSnapshot().SetupError,
 	}
+}
+
+// _setupSnapshot reads the setup state under its lock. The unlock is deferred
+// because the active backend is asked for its providers here, and a backend that
+// panics must not leave every later telemetry call waiting for the lock.
+func _setupSnapshot() (setupDone bool, cfg *TelemetryConfig, providers SignalStatus) {
+	_setupMu.Lock()
+	defer _setupMu.Unlock()
+	return _setupDone, cloneTelemetryConfig(_runtimeCfg), _providerStatusLocked()
 }

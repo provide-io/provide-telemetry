@@ -53,10 +53,8 @@ func _validateURLPort(portStr string, parsed *url.URL, signalURL string) error {
 			return fmt.Errorf("invalid OTLP endpoint port in %q", signalURL)
 		}
 	}
-	hostAfterBracket := parsed.Host
-	if idx := strings.LastIndex(parsed.Host, "]"); idx >= 0 {
-		hostAfterBracket = parsed.Host[idx+1:]
-	}
+	// Past an IPv6 literal's "]", or from the start when there is none (-1 + 1).
+	hostAfterBracket := parsed.Host[strings.LastIndex(parsed.Host, "]")+1:]
 	if portStr == "" && strings.Contains(hostAfterBracket, ":") {
 		return fmt.Errorf("invalid OTLP endpoint port in %q", signalURL)
 	}
@@ -201,12 +199,12 @@ func _buildDefaultMeterProvider(cfg *telemetry.TelemetryConfig) (*sdkmetric.Mete
 	if cfg.Metrics.OTLPReaderEnabled() && cfg.Metrics.OTLPEndpoint != "" {
 		reader, err := _newOTLPMetricsReader(cfg)
 		var tlsErr *_tlsFileError
-		if errors.As(err, &tlsErr) {
-			reader = nil // noted for setup_error; the pull reader, if any, still serves
-		} else if err != nil {
-			return nil, nil, err
-		}
-		if reader != nil {
+		// A TLS file error is noted for setup_error; the pull reader, if any,
+		// still serves.
+		if !errors.As(err, &tlsErr) {
+			if err != nil {
+				return nil, nil, err
+			}
 			opts = append(opts, sdkmetric.WithReader(reader))
 		}
 	}

@@ -127,3 +127,27 @@ func TestLooksLikePath(t *testing.T) {
 		}
 	}
 }
+
+// TestMergeSpansJoinsAdjacent pins that two spans that only touch are one
+// redaction, not two sentinels in a row.
+func TestMergeSpansJoinsAdjacent(t *testing.T) {
+	if got := mergeSpans([][2]int{{0, 5}, {5, 9}}); len(got) != 1 || got[0] != [2]int{0, 9} {
+		t.Fatalf("mergeSpans = %v, want one span [0 9]", got)
+	}
+}
+
+func TestIsLowerAlphaCoversTheWholeAlphabet(t *testing.T) {
+	for text, want := range map[string]bool{"az": true, "`": false, "{": false, "": false} {
+		if got := isLowerAlpha(text); got != want {
+			t.Errorf("isLowerAlpha(%q) = %v", text, got)
+		}
+	}
+}
+
+func TestSanitizeValueFiresNoReceiptForACleanString(t *testing.T) {
+	hook := func(field, action string, _ any) { t.Errorf("receipt for %s (%s)", field, action) }
+	got, drop := SanitizeValue("note", "a perfectly ordinary message", []string{"note"}, nil, 8, hook, nil)
+	if got != "a perfectly ordinary message" || drop {
+		t.Fatalf("got %v (drop = %v)", got, drop)
+	}
+}

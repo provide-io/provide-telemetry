@@ -82,3 +82,27 @@ func TestGetRuntimeStatus_ReportsProviderState(t *testing.T) {
 		t.Fatalf("unexpected fallback %+v", status.Fallback)
 	}
 }
+
+// _panickingBackend panics when asked for its providers.
+type _panickingBackend struct{ _stubBackend }
+
+func (b *_panickingBackend) Providers() SignalStatus { panic("providers unavailable") }
+
+func TestGetRuntimeStatus_ABackendPanicReleasesTheSetupLock(t *testing.T) {
+	resetSetupState(t)
+	RegisterBackend("test-panics", &_panickingBackend{})
+	t.Cleanup(func() { UnregisterBackend("test-panics") })
+
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("the backend's panic should reach the caller")
+			}
+		}()
+		GetRuntimeStatus()
+	}()
+	if !_setupMu.TryLock() {
+		t.Fatal("the setup lock is still held")
+	}
+	_setupMu.Unlock()
+}

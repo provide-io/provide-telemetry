@@ -73,6 +73,11 @@ which OpenTelemetry releases they work with.
 - **C#: an OTLP header value containing `,` or `%` reaches the collector
   intact.** A comma used to end the value and start another header.
 
+- **Go: a backend that panics while reporting its providers no longer blocks the
+  library.** `GetRuntimeStatus` asked the backend while holding the setup lock
+  and did not release it on a panic, so every later telemetry call waited
+  forever.
+
 ### Security
 
 - **C#: YamlDotNet 18.1.2** replaces 16.3.0, which has a high-severity advisory

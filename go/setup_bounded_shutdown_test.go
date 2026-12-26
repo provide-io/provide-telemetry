@@ -10,6 +10,14 @@ import (
 	"time"
 )
 
+// _shutdownDeadline releases the lock even when the helper panics; otherwise the
+// test's own cleanup would wait for it and report a hang instead of the panic.
+func _shutdownDeadline(ctx context.Context) time.Duration {
+	_setupMu.Lock()
+	defer _setupMu.Unlock()
+	return _shutdownDeadlineForLocked(ctx)
+}
+
 func TestShutdownTelemetry_AppliesBoundedDeadlineWhenCtxHasNone(t *testing.T) {
 	resetSetupState(t)
 	t.Cleanup(func() { resetSetupState(t) })
@@ -44,9 +52,7 @@ func TestShutdownTelemetry_HonoursCallerDeadline(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	_setupMu.Lock()
-	d := _shutdownDeadlineForLocked(ctx)
-	_setupMu.Unlock()
+	d := _shutdownDeadline(ctx)
 	if d != 0 {
 		t.Errorf("expected _shutdownDeadlineForLocked=0 when caller has deadline, got %v", d)
 	}
@@ -62,9 +68,7 @@ func TestShutdownTelemetry_DisableBoundingWithZeroTimeout(t *testing.T) {
 	if _, err := SetupTelemetry(); err != nil {
 		t.Fatalf("setup failed: %v", err)
 	}
-	_setupMu.Lock()
-	d := _shutdownDeadlineForLocked(context.Background())
-	_setupMu.Unlock()
+	d := _shutdownDeadline(context.Background())
 	if d != 0 {
 		t.Errorf("expected no bounding when LogsShutdownTimeoutSeconds=0, got %v", d)
 	}
@@ -76,9 +80,7 @@ func TestShutdownTelemetry_DeadlineHelperReturnsZeroWhenNoRuntimeConfig(t *testi
 
 	// After resetSetupState _runtimeCfg is nil — the helper must return 0
 	// rather than crashing on a nil dereference.
-	_setupMu.Lock()
-	d := _shutdownDeadlineForLocked(context.Background())
-	_setupMu.Unlock()
+	d := _shutdownDeadline(context.Background())
 	if d != 0 {
 		t.Errorf("expected 0 when _runtimeCfg is nil, got %v", d)
 	}
@@ -174,9 +176,7 @@ func TestShutdownTelemetry_DeadlineHelperReadsConfiguredTimeout(t *testing.T) {
 		t.Fatalf("setup failed: %v", err)
 	}
 
-	_setupMu.Lock()
-	d := _shutdownDeadlineForLocked(context.Background())
-	_setupMu.Unlock()
+	d := _shutdownDeadline(context.Background())
 	want := 2500 * time.Millisecond
 	if d != want {
 		t.Errorf("expected %v from 2.5s config, got %v", want, d)

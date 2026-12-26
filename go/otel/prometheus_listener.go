@@ -96,7 +96,8 @@ func _serve(server *http.Server, ln net.Listener, useTLS bool) {
 	} else {
 		err = server.Serve(ln)
 	}
-	if err != nil && !errors.Is(err, http.ErrServerClosed) {
+	// Serve and ServeTLS never return nil.
+	if !errors.Is(err, http.ErrServerClosed) {
 		if logger := telemetry.Logger(); logger != nil {
 			logger.Warn("otel.prometheus_listener_stopped", slog.String("error", err.Error()))
 		}

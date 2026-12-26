@@ -80,9 +80,7 @@ func _occurrences(attrs []slog.Attr) []int {
 func _roundCount(rounds []int) int {
 	highest := 0
 	for _, round := range rounds {
-		if round > highest {
-			highest = round
-		}
+		highest = max(highest, round)
 	}
 	return highest + 1
 }

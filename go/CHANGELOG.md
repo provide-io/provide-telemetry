@@ -30,6 +30,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `PROVIDE_EXPORTER_LOGS_RETRIES`, `PROVIDE_EXPORTER_TRACES_RETRIES` or
   `PROVIDE_EXPORTER_METRICS_RETRIES`. The Rust SDK already worked this way.
 
+### Fixed
+
+- `GetRuntimeStatus` releases the setup lock when the active backend panics in
+  `Providers`. Every later telemetry call used to wait for that lock forever.
+
+### Internal
+
+- The mutation gate had been passing without running a test: gremlins counts any
+  `go test` that exits 1 as a killed mutant, and none of them could start. It now
+  counts a mutant as killed only when a test fails, and covers all six surfaces
+  with one job each. The gaps that hid are closed.
+
 ## [0.10.0] — 2026-09-03
 
 ### Added

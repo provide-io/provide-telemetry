@@ -11,10 +11,11 @@
 package piicore
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"fmt"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"sync/atomic"
 )
@@ -282,14 +283,12 @@ func mergeSpans(spans [][2]int) [][2]int {
 	if len(spans) < 2 {
 		return spans
 	}
-	sort.Slice(spans, func(i, j int) bool { return spans[i][0] < spans[j][0] })
+	slices.SortFunc(spans, func(a, b [2]int) int { return cmp.Compare(a[0], b[0]) })
 	merged := spans[:1]
 	for _, span := range spans[1:] {
 		last := &merged[len(merged)-1]
 		if span[0] <= last[1] {
-			if span[1] > last[1] {
-				last[1] = span[1]
-			}
+			last[1] = max(last[1], span[1])
 			continue
 		}
 		merged = append(merged, span)

@@ -37,12 +37,9 @@ func LogDepth(ctx context.Context, logger *slog.Logger, level slog.Level, depth 
 	if !logger.Enabled(ctx, level) {
 		return
 	}
-	if depth < 0 {
-		depth = 0
-	}
 	var pcs [1]uintptr
 	// Skip runtime.Callers itself and LogDepth.
-	runtime.Callers(depth+2, pcs[:])
+	runtime.Callers(max(depth, 0)+2, pcs[:])
 	r := slog.NewRecord(time.Now(), level, msg, pcs[0])
 	r.Add(args...)
 	_ = logger.Handler().Handle(ctx, r)

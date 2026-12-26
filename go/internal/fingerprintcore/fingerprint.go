@@ -42,23 +42,22 @@ func ExtractFuncName(fn string) string {
 // + top 3 stack frames from the given program counters.
 func ComputeFromPCs(excType string, pcs []uintptr) string {
 	parts := []string{strings.ToLower(excType)}
-	if len(pcs) > 0 {
-		frames := runtime.CallersFrames(pcs)
-		count := 0
-		for count < 3 {
-			frame, more := frames.Next()
-			if frame.Function == "" && !more {
-				break
-			}
-			if frame.File != "" {
-				base := ExtractBasename(frame.File)
-				fn := strings.ToLower(ExtractFuncName(frame.Function))
-				parts = append(parts, base+":"+fn)
-				count++
-			}
-			if !more {
-				break
-			}
+	frames := runtime.CallersFrames(pcs)
+	count := 0
+	for count < 3 {
+		// With no program counters left this is the zero Frame and more is false.
+		frame, more := frames.Next()
+		if frame.Function == "" && !more {
+			break
+		}
+		if frame.File != "" {
+			base := ExtractBasename(frame.File)
+			fn := strings.ToLower(ExtractFuncName(frame.Function))
+			parts = append(parts, base+":"+fn)
+			count++
+		}
+		if !more {
+			break
 		}
 	}
 	return ShortHash12(strings.Join(parts, ":"))

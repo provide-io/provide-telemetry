@@ -21,6 +21,8 @@ on:
       - "typescript/stryker.config.mjs"
       - "typescript/stryker.otel.config.mjs"
       - "go/**"
+      - "scripts/run_gremlins_gate.sh"
+      - "scripts/gremlins_go_shim.sh"
       - "csharp/src/**"
       - "csharp/tests/**"
       - "csharp/stryker-config.json"
@@ -47,6 +49,8 @@ on:
       - "typescript/stryker.config.mjs"
       - "typescript/stryker.otel.config.mjs"
       - "go/**"
+      - "scripts/run_gremlins_gate.sh"
+      - "scripts/gremlins_go_shim.sh"
       - "csharp/src/**"
       - "csharp/tests/**"
       - "csharp/stryker-config.json"
@@ -141,7 +145,7 @@ jobs:
               esac
 
               case "${changed_file}" in
-                go/*) go=true ;;
+                go/*|scripts/run_gremlins_gate.sh|scripts/gremlins_go_shim.sh) go=true ;;
               esac
 
               # Only the two mutated projects, their tests, the SDK pin and the
@@ -250,202 +254,27 @@ jobs:
         # CARGO_BUILD_JOBS and NEXTEST_TEST_THREADS above already bound fan-out.
         run: cargo mutants --in-place --all-features --test-tool nextest --shard "${{ matrix.shard }}" --jobserver-tasks 1 --no-shuffle --minimum-test-timeout 300 --timeout-multiplier 4
 
+  # One job per surface, defined in scripts/run_gremlins_gate.sh: root, the four
+  # internal/ packages and the go/otel module. The script counts a mutant as
+  # killed only when a test ran and failed; gremlins' own score does not.
   go-mutation:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: go
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        surface: [root, piicore, fingerprintcore, schemacore, levelcore, otel]
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v6
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6.5.0
         with:
           go-version: "1.26"
-      - name: Generate temporary go.work
-        shell: bash
-        run: |
-          WORKFILE="$("$GITHUB_WORKSPACE/ci/init-go-workspace.sh" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/provide-telemetry-go-work")"
-          echo "GOWORK=${WORKFILE}" >> "$GITHUB_ENV"
-          export GOWORK="${WORKFILE}"
-          echo "Using workspace: ${WORKFILE}"
-          go env GOWORK
       - name: Install gremlins
         run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
-      # Excluded comparison files contain mathematically equivalent mutations
-      # (float64 exact equality P=0, nanosecond time boundary P≈0). The
-      # declaration-only constants file is excluded because Go coverage starts
-      # after package initialization; exact-value tests ratchet those constants.
-      # Run each Go package surface explicitly:
-      # - root package only (exclude sibling packages/modules and helper binaries)
-      # - optional go/otel module
-      # Both surviving and uncovered mutants fail the job — but only because
-      # each run goes through scripts/run_gremlins_gate.sh. gremlins' own
-      # --threshold-efficacy / --threshold-mcover flags do not gate: v0.6.0
-      # exits 0 even when asked for an impossible 101%, so these steps passed
-      # unconditionally before the wrapper. The flags are kept for the numbers
-      # they print in the log.
-      #
-      # --timeout-coefficient=100, not the 30 this used to carry. The wrapper
-      # fails on a timed-out mutant, and rightly so — an abandoned mutant was
-      # never decided, so counting it as killed would be a guess. But the root
-      # package runs in 0.445s, which at 30 gave each mutant ~13s, and two
-      # mutants sit just past that: negating the exporter-validation guards in
-      # runtime_validate.go:30 and config_env_exporter.go:100 lets an invalid
-      # policy reach live code, and the tests then spend real time in retry
-      # backoff. Two consecutive local runs each timed out on one of those two,
-      # a different one each time, so the gate failed on jitter rather than on
-      # anything about the code. At 100 both are decided and killed: 610
-      # mutants, lived=0 not_covered=0 timed_out=0, efficacy and mutator
-      # coverage 100.00%. This raises how long a mutant may take to be judged;
-      # it does not lower the bar, which is still zero survivors.
-      # logger_console_windows.go is excluded because this runner cannot reach
-      # it: the file carries //go:build windows, so on Linux it never compiles
-      # and every mutant of it reports as not-covered. gremlins mutates the AST
-      # without consulting build tags. What covers it instead is the
-      # windows-2025 leg of ci-go.yml, whose tests allocate a real console and
-      # read its screen buffer back — a stronger check than a mutant on a file
-      # the mutation runner cannot execute.
-      - name: Run gremlins mutation tests for root package (100% kill rate required)
-        run: |
-          "$GITHUB_WORKSPACE/scripts/run_gremlins_gate.sh" \
-            --workers=1 \
-            --test-cpu=1 \
-            --timeout-coefficient=100 \
-            --threshold-efficacy=100 \
-            --threshold-mcover=100 \
-            --coverpkg="github.com/provide-io/provide-telemetry/go" \
-            --exclude-files="sampling_cmp.go" \
-            --exclude-files="resilience_cmp.go" \
-            --exclude-files="mutation_constants.go" \
-            --exclude-files="logger_console_windows.go" \
-            --exclude-files="cmd/e2e_cross_language_client/" \
-            --exclude-files="examples/" \
-            --exclude-files="internal/" \
-            --exclude-files="otel/" \
-            --exclude-files="scripts/stress/" \
-            .
-      # internal/piicore holds the secret-detection and redaction engine used
-      # by the root package, and until 2026-08-16 no mutation run touched it:
-      # the root step excludes "internal/" and go/otel is a different module.
-      #
-      # It cannot be gated the way the others are. gremlins builds its coverage
-      # profile by running the tests of the TARGET path, and almost everything
-      # that exercises piicore lives in the root package — pii_test.go covers
-      # only looksLikePath, which is unexported and so unreachable from there.
-      # Targeting ./internal/piicore would therefore run that one test, leave
-      # the rest of the package uncovered, and decide almost nothing.
-      #
-      # So the target stays "." (whose tests exist) and --coverpkg is widened to
-      # attribute root-package coverage onto piicore. The exclusions then narrow
-      # what is mutated back down to that one package; "^[^/]+\.go$" drops the
-      # root-level sources, which the step above already covers. Adding this
-      # found a real gap on the first run: no test widened a redaction span
-      # leftward, because every existing one put the secret at a token boundary.
-      - name: Run gremlins mutation tests for go/internal/piicore (100% kill rate required)
-        run: |
-          "$GITHUB_WORKSPACE/scripts/run_gremlins_gate.sh" \
-            --workers=1 \
-            --test-cpu=1 \
-            --timeout-coefficient=100 \
-            --threshold-efficacy=100 \
-            --threshold-mcover=100 \
-            --coverpkg="github.com/provide-io/provide-telemetry/go,github.com/provide-io/provide-telemetry/go/internal/piicore" \
-            --exclude-files="secret_patterns_generated.go" \
-            --exclude-files="^[^/]+\.go$" \
-            --exclude-files="cmd/" \
-            --exclude-files="examples/" \
-            --exclude-files="internal/fingerprintcore/" \
-            --exclude-files="internal/schemacore/" \
-            --exclude-files="internal/levelcore/" \
-            --exclude-files="otel/" \
-            --exclude-files="scripts/" \
-            .
-      # The other two internal packages were ungated for the same reason and
-      # are gated the same way. Both were already at 100% when first measured —
-      # unlike piicore, they needed no new tests — but nothing was holding them
-      # there, which is the whole point of adding the step.
-      - name: Run gremlins mutation tests for go/internal/fingerprintcore (100% kill rate required)
-        run: |
-          "$GITHUB_WORKSPACE/scripts/run_gremlins_gate.sh" \
-            --workers=1 \
-            --test-cpu=1 \
-            --timeout-coefficient=100 \
-            --threshold-efficacy=100 \
-            --threshold-mcover=100 \
-            --coverpkg="github.com/provide-io/provide-telemetry/go,github.com/provide-io/provide-telemetry/go/internal/fingerprintcore" \
-            --exclude-files="^[^/]+\.go$" \
-            --exclude-files="cmd/" \
-            --exclude-files="examples/" \
-            --exclude-files="internal/piicore/" \
-            --exclude-files="internal/schemacore/" \
-            --exclude-files="internal/levelcore/" \
-            --exclude-files="otel/" \
-            --exclude-files="scripts/" \
-            .
-      - name: Run gremlins mutation tests for go/internal/schemacore (100% kill rate required)
-        run: |
-          "$GITHUB_WORKSPACE/scripts/run_gremlins_gate.sh" \
-            --workers=1 \
-            --test-cpu=1 \
-            --timeout-coefficient=100 \
-            --threshold-efficacy=100 \
-            --threshold-mcover=100 \
-            --coverpkg="github.com/provide-io/provide-telemetry/go,github.com/provide-io/provide-telemetry/go/internal/schemacore" \
-            --exclude-files="^[^/]+\.go$" \
-            --exclude-files="cmd/" \
-            --exclude-files="examples/" \
-            --exclude-files="internal/fingerprintcore/" \
-            --exclude-files="internal/piicore/" \
-            --exclude-files="internal/levelcore/" \
-            --exclude-files="otel/" \
-            --exclude-files="scripts/" \
-            .
-      # internal/levelcore holds the canonical severity ladder and the single
-      # string->level converter used by the root package. Gated the same way as
-      # the other three internal packages: the root step excludes "internal/"
-      # wholesale, so without this step nothing would mutate it at all. The target stays
-      # "." because that is where the tests exercising it live; --coverpkg
-      # attributes their coverage onto levelcore and the exclusions narrow what
-      # is mutated back down to that one package.
-      - name: Run gremlins mutation tests for go/internal/levelcore (100% kill rate required)
-        run: |
-          "$GITHUB_WORKSPACE/scripts/run_gremlins_gate.sh" \
-            --workers=1 \
-            --test-cpu=1 \
-            --timeout-coefficient=100 \
-            --threshold-efficacy=100 \
-            --threshold-mcover=100 \
-            --coverpkg="github.com/provide-io/provide-telemetry/go,github.com/provide-io/provide-telemetry/go/internal/levelcore" \
-            --exclude-files="mutation_constants.go" \
-            --exclude-files="^[^/]+\.go$" \
-            --exclude-files="cmd/" \
-            --exclude-files="examples/" \
-            --exclude-files="internal/fingerprintcore/" \
-            --exclude-files="internal/piicore/" \
-            --exclude-files="internal/schemacore/" \
-            --exclude-files="otel/" \
-            --exclude-files="scripts/" \
-            .
-      - name: Run gremlins mutation tests for go/otel (100% kill rate required)
-        if: ${{ hashFiles('go/otel/go.mod') != '' }}
-        working-directory: go/otel
-        run: |
-          # The standalone flush and Prometheus push/scrape probes need a live
-          # backend and are covered by ci-go's collector-content gate and
-          # ci-contracts' prometheus-push job, not the unit mutation runner.
-          "$GITHUB_WORKSPACE/scripts/run_gremlins_gate.sh" \
-            --workers=1 \
-            --test-cpu=1 \
-            --timeout-coefficient=100 \
-            --threshold-efficacy=100 \
-            --threshold-mcover=100 \
-            --exclude-files="mutation_constants.go" \
-            --exclude-files="cmd/flush_collector_probe/" \
-            --exclude-files="cmd/prometheus_push_probe/" \
-            --exclude-files="cmd/prometheus_scrape_probe/" \
-            --exclude-files="examples/" \
-            .
+      - name: Mutate and require a failing test for every mutant
+        run: scripts/run_gremlins_gate.sh "${{ matrix.surface }}" --workers=4
 
   csharp-mutation:
     needs: changes
