@@ -37,7 +37,7 @@ const METER_NAME = '@provide-io/telemetry';
  * Sorts attribute keys before serialising so {a:1,b:2} and {b:2,a:1}
  * produce the same string. Mirrors Python tuple(sorted(attrs.items())).
  */
-function _canonicalAttrsKey(attrs?: Attributes): string {
+export function _canonicalAttrsKey(attrs?: Attributes): string {
   // Stryker disable next-line StringLiteral: any constant sentinel is equivalent for the no-attrs map key — functionally interchangeable with ''
   if (!attrs) return '';
   const keys = Object.keys(attrs).sort();

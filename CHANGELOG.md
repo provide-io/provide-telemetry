@@ -66,6 +66,10 @@ which OpenTelemetry releases they work with.
 - **Python and TypeScript: an exporter timeout of 0 no longer breaks export.** It
   turns the policy timeout off, but it was also passed to the OpenTelemetry
   exporter, which rejects it. The exporter now uses its own default instead.
+- **TypeScript: a series an observable stops reporting leaves the scrape.** The
+  callback for a deleted item stopped reporting it, but Prometheus kept getting
+  its last value until the process ended. The other four languages already
+  dropped it.
 - **C#: an OTLP header value containing `,` or `%` reaches the collector
   intact.** A comma used to end the value and start another header.
 
