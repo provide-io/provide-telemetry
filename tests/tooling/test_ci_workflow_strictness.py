@@ -134,36 +134,20 @@ def test_mutation_workflow_gates_every_changed_language() -> None:
     assert "cargo-mutants --version 27.1.0 --locked" in workflow
     assert 'CARGO_PROFILE_TEST_DEBUG: "0"' in workflow
     assert "gremlins/cmd/gremlins@v0.6.0" in workflow
-    # Six gremlins surfaces: root, the four internal/ packages, and the otel
-    # module. The internal/ packages were ungated until 2026-08-16 — the root
-    # step excludes "internal/", so nothing mutated them. Adding piicore found a
-    # real gap on its first run. levelcore joined them when the shared severity
-    # ladder moved there; it is gated for the same reason, and the count is
-    # asserted so a new internal package cannot be added without a step that
-    # mutates it.
-    assert workflow.count("--threshold-efficacy=100") == 6
-    assert workflow.count("--threshold-mcover=100") == 6
-    assert '--exclude-files="mutation_constants.go"' in workflow
-    # A //go:build windows file never compiles on the Linux mutation runner, so
-    # gremlins — which mutates the AST without consulting build tags — reports
-    # every mutant of it as not-covered. The exclusion is paired with a reason
-    # and with the thing that does cover it: the windows-2025 leg of ci-go.yml,
-    # whose tests allocate a real console. Asserted together so the exclusion
-    # cannot outlive either.
-    assert '--exclude-files="logger_console_windows.go"' in workflow
-    assert "//go:build windows" in workflow
+    # A new internal package needs a surface of its own, or nothing mutates it.
+    internal = sorted(path.name for path in (REPO_ROOT / "go" / "internal").iterdir() if path.is_dir())
+    surfaces = re.search(r"surface: \[(.+)\]", workflow)
+    assert surfaces is not None
+    assert sorted(surfaces.group(1).split(", ")) == sorted(["root", "otel", *internal])
+    assert 'run: scripts/run_gremlins_gate.sh "${{ matrix.surface }}"' in workflow
+    # Reaches `go` as the single argument "-cpu 1", which fails every test run.
+    assert "--test-cpu" not in workflow
+    # A //go:build windows file never compiles on the Linux mutation runner. What
+    # covers it is the windows-2025 leg of ci-go.yml, whose tests allocate a real
+    # console. Asserted together so the exclusion cannot outlive it.
+    gate = (REPO_ROOT / "scripts" / "run_gremlins_gate.sh").read_text(encoding="utf-8")
+    assert "logger_console_windows" in gate
     assert "windows-2025" in (REPO_ROOT / ".github" / "workflows" / "ci-go.yml").read_text(encoding="utf-8")
-    # go/otel is a separate module, so its step is legitimately conditional.
-    assert "hashFiles('go/otel/go.mod')" in workflow
-    # go/logger was removed in 0.9.0: no step, no exclusion, no comment.
-    assert "go/logger" not in workflow
-    assert "./logger" not in workflow
-    assert '--exclude-files="logger/"' not in workflow
-    for internal_pkg in ("piicore", "fingerprintcore", "schemacore"):
-        assert f"Run gremlins mutation tests for go/internal/{internal_pkg}" in workflow
-        # Each internal step targets "." and widens --coverpkg, because
-        # gremlins builds coverage from the target path's own tests.
-        assert f"provide-telemetry/go/internal/{internal_pkg}" in workflow
 
 
 def test_rust_mutation_workflow_bounds_compiler_and_test_parallelism() -> None:

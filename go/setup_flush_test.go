@@ -230,3 +230,56 @@ func (b *_deadlineDurationBackend) ForceFlush(ctx context.Context) error {
 	b.seen <- time.Until(deadline)
 	return nil
 }
+
+// _flushContextBackend keeps the context each flush was given.
+type _flushContextBackend struct {
+	_stubBackend
+	contexts []context.Context
+	live     []bool
+}
+
+func (b *_flushContextBackend) keep(ctx context.Context) {
+	b.contexts = append(b.contexts, ctx)
+	b.live = append(b.live, ctx.Err() == nil)
+}
+
+func (b *_flushContextBackend) ForceFlush(ctx context.Context) error {
+	b.keep(ctx)
+	return nil
+}
+
+func (b *_flushContextBackend) ForceFlushBySignal(ctx context.Context) map[string]error {
+	b.keep(ctx)
+	return map[string]error{}
+}
+
+func TestFlush_DeadlineComesFromTheConfig(t *testing.T) {
+	for timeout, bounded := range map[string]bool{"0": false, "30": true} {
+		resetSetupState(t)
+		t.Cleanup(func() { resetSetupState(t) })
+		t.Setenv("PROVIDE_EXPORTER_LOGS_SHUTDOWN_TIMEOUT_SECONDS", timeout)
+		backend := &_flushContextBackend{}
+		registerFlushBackend(t, backend)
+		if _, err := SetupTelemetry(); err != nil {
+			t.Fatal(err)
+		}
+		if err := FlushTelemetry(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := FlushTelemetryBySignal(context.Background()); !ok {
+			t.Fatal("the backend answers per signal")
+		}
+		for i, ctx := range backend.contexts {
+			deadline, has := ctx.Deadline()
+			if has != bounded || !backend.live[i] {
+				t.Errorf("timeout %s, flush %d: deadline = %v, live = %v", timeout, i, has, backend.live[i])
+			}
+			if left := time.Until(deadline); bounded && (left < 20*time.Second || left > 30*time.Second) {
+				t.Errorf("timeout %s, flush %d: %v left, want about 30s", timeout, i, left)
+			}
+		}
+		if len(backend.contexts) != 2 {
+			t.Errorf("timeout %s: %d flushes, want 2", timeout, len(backend.contexts))
+		}
+	}
+}

@@ -443,10 +443,7 @@ func _shutdownDeadlineForLocked(ctx context.Context) time.Duration {
 	if _runtimeCfg == nil {
 		return 0
 	}
-	secs := _runtimeCfg.Exporter.LogsShutdownTimeoutSeconds
-	if secs <= 0 {
-		return 0
-	}
+	secs := max(_runtimeCfg.Exporter.LogsShutdownTimeoutSeconds, 0)
 	return time.Duration(secs * float64(time.Second))
 }
 

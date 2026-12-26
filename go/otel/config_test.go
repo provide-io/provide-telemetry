@@ -183,6 +183,10 @@ func TestValidatedSignalEndpointURL_PortValidation(t *testing.T) {
 		{"non-numeric port", "http://host:bad", true},
 		{"empty port", "http://host:", true},
 		{"port zero", "http://host:0", true},
+		{"lowest port", "http://host:1", false},
+		{"highest port", "http://host:65535", false},
+		{"one past the highest port", "http://host:65536", true},
+		{"ipv6 any address", "http://[::]", false},
 		{"port out of range", "http://host:99999", true},
 		{"negative port", "http://host:-1", true},
 		{"ipv6 with valid port", "http://[::1]:4318", false},
@@ -214,6 +218,7 @@ func TestSignalEndpointURL_Variants(t *testing.T) {
 		{name: "root endpoint appends path", endpoint: "http://collector:4318", signalPath: "/v1/traces", want: "http://collector:4318/v1/traces"},
 		{name: "existing path appends signal path", endpoint: "http://collector:4318/base", signalPath: "/v1/metrics", want: "http://collector:4318/base/v1/metrics"},
 		{name: "existing suffix preserved", endpoint: "http://collector:4318/v1/logs", signalPath: "/v1/logs", want: "http://collector:4318/v1/logs"},
+		{name: "query stays last", endpoint: "http://collector:4318?tenant=a", signalPath: "/v1/logs", want: "http://collector:4318/v1/logs?tenant=a"},
 		{name: "unparsed string suffix preserved", endpoint: "collector:4318/v1/logs", signalPath: "/v1/logs", want: "collector:4318/v1/logs"},
 		{name: "unparsed string appends path", endpoint: "collector:4318", signalPath: "/v1/logs", want: "collector:4318/v1/logs"},
 	}
@@ -242,6 +247,7 @@ func TestAttributeFromSlogAttr_ConvertsSupportedKinds(t *testing.T) {
 		{name: "string", attr: slog.String("service", "api"), want: "api"},
 		{name: "time", attr: slog.Time("at", now), want: now.Format("2006-01-02T15:04:05.999999999Z07:00")},
 		{name: "uint64", attr: slog.Uint64("bytes", 9), want: int64(9)},
+		{name: "uint64 at the int64 limit", attr: slog.Uint64("bytes", math.MaxInt64), want: int64(math.MaxInt64)},
 		{name: "uint64 overflow", attr: slog.Uint64("bytes", uint64(math.MaxInt64)+1), want: "9223372036854775808"},
 	}
 

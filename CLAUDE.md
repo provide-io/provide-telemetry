@@ -95,19 +95,16 @@ uv run python scripts/memray/memray_analysis.py            # Generate analysis r
     additional floor, not the bar. A run at 99% still fails.
   - **Go** — gremlins over six surfaces: the root package, the four `internal/`
     packages (`piicore`, `fingerprintcore`, `schemacore`, `levelcore`), and the `otel`
-    module — each run through `scripts/run_gremlins_gate.sh`. The `internal/` steps
-    target `.` rather than the package itself, because gremlins builds its coverage
-    profile from the tests of the target path and almost everything exercising those
-    packages lives in the root package; `--coverpkg` attributes that coverage onto the
-    internal package and the `--exclude-files` list narrows what is mutated back down
-    to it. The wrapper is what enforces the gate:
-    gremlins' own `--threshold-efficacy` / `--threshold-mcover` flags do **not** fail
-    the run — v0.6.0 exits 0 even when asked for an impossible 101% — so the flags are
-    kept only for the numbers they print. The wrapper fails on a surviving, uncovered
-    or timed-out mutant, and on a run that printed no summary at all (a crashed run
-    would otherwise read as a pass). Locally the `otel` module needs
-    `GOTOOLCHAIN=go1.26.1`: gremlins copies the module to a temp dir where its
-    `replace => ../` and Go's toolchain auto-switching disagree.
+    module — each run through `scripts/run_gremlins_gate.sh <surface>`, which holds the
+    file lists and flags for all of them. Never call `gremlins unleash` directly: v0.6.0
+    reads any exit status 1 from `go` as a killed mutant, so a `go test` that cannot
+    start scores 100%, and its `--threshold-*` flags do not fail the run. The script
+    puts `scripts/gremlins_go_shim.sh` in front of `go` to tell a failing test from a
+    test that never ran, and first requires the unmutated tests to pass in the same kind
+    of copy. The `internal/` surfaces use `--integration`, because almost everything
+    exercising those packages lives in the root package. The gate fails on a surviving,
+    uncovered or timed-out mutant, on a test run that decided nothing, and on a run with
+    no kills or no summary.
   - **Rust** — `cargo mutants` across 8 CI shards. No threshold flag is passed because
     cargo-mutants exits non-zero on any surviving mutant by default.
   - **TypeScript** — Stryker, run twice (`stryker.config.mjs` then

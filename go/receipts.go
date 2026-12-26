@@ -222,7 +222,7 @@ func callReceiptSink(sink ReceiptSink, receipt RedactionReceipt) (accepted bool)
 			accepted = false
 		}
 	}()
-	return sink.Emit(receipt)
+	return sink != nil && sink.Emit(receipt)
 }
 
 // _receiptTimestamp renders millisecond-precision UTC ISO-8601, the spelling

@@ -318,7 +318,7 @@ func _stampRootFields(r slog.Record, stamped []slog.Attr) slog.Record {
 // applySchema validates the event name and required keys when strict mode is enabled.
 // Returns an error if validation fails; the caller drops the record on error.
 func (h *_telemetryHandler) applySchema(r slog.Record) error {
-	if len(h.cfg.EventSchema.RequiredKeys) > 0 {
+	if len(h.cfg.EventSchema.RequiredKeys) != 0 {
 		attrs := _attrsToMap(r)
 		if err := ValidateRequiredKeys(attrs, h.cfg.EventSchema.RequiredKeys); err != nil {
 			return err

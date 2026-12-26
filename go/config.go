@@ -243,12 +243,15 @@ type TelemetryConfig struct {
 	Security     SecurityConfig
 }
 
+// _mask stands in for what a masked header value hides.
+const _mask = "****"
+
 // maskHeaderValue masks a header value: shows first 4 chars + **** if >= 8 chars, else ****.
 func maskHeaderValue(v string) string {
 	if len(v) < 8 {
-		return "****"
+		return _mask
 	}
-	return v[:4] + "****"
+	return v[:4] + _mask
 }
 
 // maskHeaders returns a copy of h with all values masked.

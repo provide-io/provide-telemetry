@@ -54,6 +54,13 @@ func _newSinkHandler(sink *_logSink, render func(io.Writer) slog.Handler) *_sink
 	return h
 }
 
+// _retainSinkBuffer reports whether a buffer of this capacity goes back to the
+// pool. A sync.Pool may drop what it is given at any time, so the rule is tested
+// here rather than by looking for the buffer again.
+func _retainSinkBuffer(capacity int) bool {
+	return capacity <= _sinkBufferMaxRetain
+}
+
 func (h *_sinkHandler) Enabled(ctx context.Context, level slog.Level) bool {
 	return h.probe.Enabled(ctx, level)
 }
@@ -61,7 +68,7 @@ func (h *_sinkHandler) Enabled(ctx context.Context, level slog.Level) bool {
 func (h *_sinkHandler) Handle(ctx context.Context, r slog.Record) error {
 	rendering := h.pool.Get().(*_sinkRendering) //nolint:forcetypeassert // the pool holds nothing else
 	defer func() {
-		if rendering.buf.Cap() <= _sinkBufferMaxRetain {
+		if _retainSinkBuffer(rendering.buf.Cap()) {
 			h.pool.Put(rendering)
 		}
 	}()

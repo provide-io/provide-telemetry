@@ -192,7 +192,7 @@ func canonicalNumber(f float64) string {
 		return "0"
 	}
 	sign := ""
-	if f < 0 {
+	if math.Signbit(f) {
 		sign, f = "-", -f
 	}
 

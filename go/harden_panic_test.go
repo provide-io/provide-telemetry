@@ -20,11 +20,15 @@ type panickingText struct{}
 
 func (panickingText) MarshalText() ([]byte, error) { panic("MarshalText() exploded") }
 
-// nilFieldError panics the realistic way: Error() dereferences a field the
-// caller never set.
-type nilFieldError struct{ inner *struct{ msg string } }
+// unsetFieldError panics the realistic way: Error() reads from a field the caller
+// never set, and the runtime raises the panic.
+//
+// An empty slice rather than a nil pointer. Both raise a runtime.Error, but a nil
+// dereference is a hardware fault first, and on Windows machines with large CPU
+// register state Go 1.26.12 dies handling one (golang/go#84173).
+type unsetFieldError struct{ messages []string }
 
-func (e *nilFieldError) Error() string { return e.inner.msg }
+func (e *unsetFieldError) Error() string { return e.messages[0] }
 
 type workingText struct{}
 
@@ -39,7 +43,7 @@ func TestHardenRecoversPanickingSelfDescription(t *testing.T) {
 	}{
 		{"panicking Error is redacted", panickingError{}, Redacted},
 		{"panicking MarshalText is redacted", panickingText{}, Redacted},
-		{"nil dereference behind a pointer receiver is redacted", &nilFieldError{}, Redacted},
+		{"runtime error behind a pointer receiver is redacted", &unsetFieldError{}, Redacted},
 		// The guard does not swallow the working cases.
 		{"working MarshalText still renders", workingText{}, "as-text"},
 		{"panic in one value leaves its siblings intact",
