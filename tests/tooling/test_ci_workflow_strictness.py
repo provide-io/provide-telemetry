@@ -235,9 +235,9 @@ def test_csharp_mutation_threshold_matches_the_measured_baseline() -> None:
 
     assert thresholds["break"] == 85
     assert "break threshold of 85" in readme
-    # Re-measured 2026-08-16 after the span-redaction change moved the mutant
-    # population (was 86.81% / 1830 scored on 2026-08-15).
-    assert "86.50%" in readme
+    # Re-measured 2026-12-26 with Stryker.NET 5.2.0 (was 86.50% / 1889 scored on
+    # 2026-08-16 with 4.16.0).
+    assert "91.15%" in readme
 
 
 def test_local_otlp_collector_exports_all_three_signals_to_files() -> None:

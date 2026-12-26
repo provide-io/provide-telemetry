@@ -476,7 +476,7 @@ jobs:
       - name: Build (warnings as errors)
         run: dotnet build Provide.Telemetry.sln -warnaserror -m:1
       # Thresholds live in csharp/stryker-config.json (break 85 against a
-      # measured 86.50 % on 2026-08-16) together with the reasoning for that
+      # measured 91.15 % on 2026-12-26) together with the reasoning for that
       # number and what it would take to raise it. Unlike the Go gate, no
       # wrapper script is needed: Stryker exits 2 of its own accord when the
       # score falls below break, which the falsifiability check on this gate
@@ -486,7 +486,8 @@ jobs:
       # Stryker exits 0 when test discovery finds nothing: no mutant is scored,
       # so no score falls below break. This job passed that way, in 75 seconds,
       # from mid-November 2026: the runner image had gained the .NET 11 SDK, which
-      # crashes this Stryker's test discovery. global.json now pins SDK 10.
+      # crashed test discovery in Stryker 4.16. Stryker 5.2 finds the tests under
+      # SDK 11 too, and global.json pins SDK 10; this check stays for the next cause.
       - name: Require that tests killed mutants
         run: |
           killed=$(jq '[.files[].mutants[] | select(.status == "Killed")] | length' StrykerOutput/*/reports/mutation-report.json)
