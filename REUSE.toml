@@ -21,6 +21,7 @@ path = [
   ".release-please-config.json",
   ".release-please-manifest.json",
   "commitlint.config.js",
+  "global.json",
   "pyproject.toml",
 ]
 SPDX-FileCopyrightText = "Copyright (C) 2026 provide.io llc"
