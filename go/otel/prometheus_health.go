@@ -68,6 +68,18 @@ func _newHealthCollector(snapshot func() telemetry.HealthSnapshot) *_healthColle
 	return c
 }
 
+// RegisterHealthMetrics serves the provide_telemetry_* health series from a
+// registry the host owns, for a host that scrapes its own registry rather than
+// MetricsHandler. prefix goes in front of every name verbatim, so include the
+// separator ("myapp_"); empty keeps the names as they are.
+//
+// The series are read from GetHealthSnapshot at each scrape, whether or not
+// SetupTelemetry has run. The error is the registry's own, such as
+// prometheus.AlreadyRegisteredError on a second call.
+func RegisterHealthMetrics(registerer prometheus.Registerer, prefix string) error {
+	return prometheus.WrapRegistererWithPrefix(prefix, registerer).Register(_newHealthCollector(telemetry.GetHealthSnapshot))
+}
+
 // Describe implements prometheus.Collector.
 func (c *_healthCollector) Describe(ch chan<- *prometheus.Desc) {
 	for _, d := range c.signal {

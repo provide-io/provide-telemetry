@@ -183,9 +183,15 @@ class Gauge:
             self._attr_values = dict(to_keep)
 
 
+def boundary_advice(boundaries: list[float] | None) -> dict[str, list[float]]:
+    """create_histogram() arguments for these bucket boundaries; none for the default buckets."""
+    return {"explicit_bucket_boundaries_advisory": boundaries} if boundaries else {}
+
+
 class Histogram:
-    def __init__(self, name: str, otel_histogram: Any | None = None) -> None:
+    def __init__(self, name: str, otel_histogram: Any | None = None, boundaries: list[float] | None = None) -> None:
         self.name = name
+        self._boundaries = boundaries
         self._otel_histogram = otel_histogram
         self._resolved = otel_histogram is not None
         self._lock = threading.Lock()
@@ -211,7 +217,7 @@ class Histogram:
             if self._resolved:
                 return self._otel_histogram
             try:
-                self._otel_histogram = meter.create_histogram(name=self.name)
+                self._otel_histogram = meter.create_histogram(name=self.name, **boundary_advice(self._boundaries))
             except Exception:
                 self._otel_histogram = None
             self._resolved = True

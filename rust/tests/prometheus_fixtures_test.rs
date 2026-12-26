@@ -259,3 +259,50 @@ fn asking_for_the_listener_without_the_feature_records_setup_error() {
     assert_eq!(provide_telemetry::get_health_snapshot().setup_error, None);
     reset_telemetry_state();
 }
+
+#[cfg(feature = "otel")]
+#[test]
+fn histogram_boundaries_cases() {
+    let _guard = acquire_test_state_lock();
+    let cases = cases("histogram_boundaries");
+    assert_eq!(cases.len(), 5);
+    for case in cases {
+        let id = case["id"].as_str().unwrap();
+        reset_telemetry_state();
+        let mut config = TelemetryConfig::default();
+        config.metrics.exporters = vec!["prometheus".to_string()];
+        setup_telemetry(Some(config)).expect("setup");
+        let floats = |key: &str| -> Vec<f64> {
+            let list = case[key].as_array().unwrap();
+            list.iter().map(|v| v.as_f64().unwrap()).collect()
+        };
+        let sizes = provide_telemetry::histogram(&format!("sizes.{id}"), None, None)
+            .with_boundaries(&floats("boundaries"));
+        for value in floats("records") {
+            sizes.record(value, None);
+        }
+        let (body, _) = provide_telemetry::render_prometheus(None).expect("scrape");
+        let body = String::from_utf8(body).unwrap();
+        let start = format!("sizes_{id}_bucket{{le=\"");
+        let got: Vec<(String, u64)> = body
+            .lines()
+            .filter_map(|line| line.strip_prefix(&start)?.split_once("\"} "))
+            .map(|(le, count)| (le.to_string(), count.parse().unwrap()))
+            .collect();
+        match case["expected_buckets"].as_array() {
+            Some(want) => {
+                let want: Vec<(String, u64)> = want
+                    .iter()
+                    .map(|b| (b[0].as_str().unwrap().to_string(), b[1].as_u64().unwrap()))
+                    .collect();
+                assert_eq!(got, want, "{id}");
+            }
+            None => {
+                let first: Vec<&str> = got.iter().take(2).map(|(le, _)| le.as_str()).collect();
+                assert_eq!(first, ["0", "5"], "{id}");
+            }
+        }
+    }
+    shutdown_telemetry(None).expect("shutdown");
+    reset_telemetry_state();
+}

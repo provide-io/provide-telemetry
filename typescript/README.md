@@ -150,7 +150,8 @@ import { counter, gauge, histogram, observableGauge } from '@provide-io/telemetr
 const requests = counter('http.requests', { unit: '1', description: 'Total HTTP requests' });
 requests.add(1, { method: 'GET', status: '200' });
 
-const latency = histogram('http.duration', { unit: 'ms' });
+// boundaries is optional; the +Inf bucket is added.
+const latency = histogram('http.duration', { unit: 'ms', boundaries: [5, 50, 500] });
 latency.record(42, { route: '/api/users' });
 
 const cpu = gauge('cpu.utilization', { unit: '%' }); // an OTel Gauge: last value wins

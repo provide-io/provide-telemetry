@@ -17,6 +17,14 @@ type InstrumentOptions struct {
 	Unit        string
 }
 
+// BoundariesBackend is the optional half of Backend that supports histogram
+// bucket boundaries (WithBoundaries). It is separate from Backend so adding it
+// does not break third-party Backend implementations; without it, histograms
+// keep the backend's default buckets.
+type BoundariesBackend interface {
+	NewHistogramWithBoundaries(name string, opts InstrumentOptions, boundaries []float64) (Histogram, bool)
+}
+
 // BackendSetupState exposes setup-time provider hints to optional backends.
 type BackendSetupState struct {
 	tracerProvider any

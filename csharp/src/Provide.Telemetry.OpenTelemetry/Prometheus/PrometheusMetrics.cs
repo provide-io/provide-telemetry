@@ -47,4 +47,25 @@ public static class PrometheusMetrics
         ArgumentNullException.ThrowIfNull(method);
         return PrometheusEndpoint.ResponseFor(method, accept);
     }
+
+    /// <summary>
+    /// Serve the <c>provide_telemetry_*</c> health series from a prometheus-net
+    /// registry the host owns, for a host that scrapes its own registry rather
+    /// than <see cref="MetricsHandler"/>.
+    /// </summary>
+    /// <remarks>
+    /// The series are read from a fresh health snapshot at each scrape, whether
+    /// or not setup has run. prometheus-net returns the existing metric for a
+    /// name it already has, so a second call changes nothing.
+    /// </remarks>
+    /// <param name="registry">The host's registry.</param>
+    /// <param name="prefix">
+    /// Put in front of every name verbatim, so include the separator (<c>myapp_</c>).
+    /// </param>
+    public static void RegisterHealthMetrics(global::Prometheus.CollectorRegistry registry, string prefix = "")
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(prefix);
+        PrometheusHostRegistry.Register(registry, prefix);
+    }
 }

@@ -84,6 +84,7 @@ MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
     ),
     "provide.telemetry.metrics.prometheus": (
         "metrics_handler",
+        "register_health_metrics",
         "render_prometheus",
     ),
     "provide.telemetry.pii": (

@@ -159,7 +159,9 @@ Notes:
   listener needs `prometheus-listener`; C#
   needs `Provide.Telemetry.OpenTelemetry`, where `PrometheusMetrics` lives.
   Python's web-config support for the listener needs the
-  `provide-telemetry[prometheus]` extra. Configuration and usage are in
+  `provide-telemetry[prometheus]` extra. `register_health_metrics` takes a
+  registry from the language's own Prometheus client; Rust needs the
+  `prometheus-client` feature for it. Configuration and usage are in
   [configuration.md](configuration.md#serving-metrics-for-prometheus-to-scrape-go-python-typescript-c-rust).
 - Metrics fallback export: when no OTel backend is installed, fallback
   counter/gauge/histogram state accumulates in-process and is dropped at

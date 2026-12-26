@@ -42,6 +42,9 @@ prometheus-listener = [
     "dep:rustls",
     "dep:serde-saphyr",
 ]
+# register_health_metrics(): the health series in a prometheus-client Registry
+# the host owns.
+prometheus-client = ["dep:prometheus-client"]
 
 [dependencies]
 base64 = { version = "0.23", optional = true }
@@ -54,6 +57,7 @@ opentelemetry-otlp = { version = "0.33", optional = true, default-features = fal
 opentelemetry_sdk = { version = "0.33", optional = true, features = ["rt-tokio", "logs", "metrics", "trace", "experimental_logs_batch_log_processor_with_async_runtime", "experimental_metrics_custom_reader", "experimental_metrics_periodicreader_with_async_runtime", "experimental_trace_batch_span_processor_with_async_runtime"] }
 opentelemetry-semantic-conventions = { version = "0.33", optional = true }
 percent-encoding = "2.3.1"
+prometheus-client = { version = "0.26", optional = true }
 rand = "0.10"
 rustls = { version = "0.23", optional = true, default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 reqwest = { version = "0.13", optional = true, default-features = false, features = ["blocking", "json", "rustls"] }
