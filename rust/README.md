@@ -111,7 +111,8 @@ use provide_telemetry::{counter, gauge, histogram};
 let reqs = counter("http.requests", None, None);
 reqs.add(1.0, None);
 
-let lat = histogram("http.duration_ms", Some("HTTP request duration"), Some("ms"));
+let lat = histogram("http.duration_ms", Some("HTTP request duration"), Some("ms"))
+    .with_boundaries(&[5.0, 50.0, 500.0]); // optional; the +Inf bucket is added
 lat.record(14.2, None);
 
 let cpu = gauge("cpu.utilization", Some("CPU utilization ratio"), Some("percent"));

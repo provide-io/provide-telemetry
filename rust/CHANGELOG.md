@@ -9,6 +9,13 @@ they contained.
 
 ## [Unreleased]
 
+### Added
+
+- `Histogram::with_boundaries`: bucket boundaries for a histogram.
+- `register_health_metrics`: the `provide_telemetry_*`
+  health series in a `prometheus-client` registry the host owns. Needs the new
+  `prometheus-client` feature.
+
 ### Changed
 
 - Dependencies moved to their latest releases, `serde-saphyr` 3 among them. It

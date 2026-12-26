@@ -331,9 +331,15 @@ Create or retrieve a named counter instrument.
 
 Create or retrieve a named gauge instrument.
 
-### `histogram(name: str, description: str | None = None, unit: str | None = None) -> Histogram`
+### `histogram(name: str, description: str | None = None, unit: str | None = None, boundaries: Sequence[float] | None = None) -> Histogram`
 
-Create or retrieve a named histogram instrument.
+Create or retrieve a named histogram instrument. `boundaries` sets its buckets:
+the upper bound of each finite bucket, in ascending order, e.g.
+`[0.005, 0.05, 0.5, 5]`. The `+Inf` bucket is always added. They apply to OTLP
+and Prometheus alike; a view the host configured on its own `MeterProvider` wins
+over them. Without them, OpenTelemetry's default buckets apply (0 to 10000,
+suited to milliseconds). Boundaries that are not strictly increasing and finite
+are ignored, and `metrics.histogram.invalid_boundaries` is logged.
 
 ### `get_meter(name: str | None = None) -> Meter | None`
 
@@ -360,6 +366,14 @@ body and content type for other frameworks. Both need `prometheus` in
 `OTEL_METRICS_EXPORTER` (or the listener enabled) and answer with 503 — or, for
 `render_prometheus()`, raise `TelemetryError` — before setup, after shutdown,
 with metrics disabled, or when the host owns the `MeterProvider`. See [Configuration Reference](configuration.md#serving-metrics-for-prometheus-to-scrape-go-python-typescript-c-rust).
+
+### `register_health_metrics(registry: CollectorRegistry, prefix: str = "") -> None`
+
+Serve the `provide_telemetry_*` health series from a `prometheus_client` registry
+the host owns. `prefix` goes in front of every name verbatim (`"myapp_"`). Values
+are read at each scrape, with or without `setup_telemetry()`. A second
+registration of the same names raises the registry's `ValueError`. See
+[Health series in your own registry](configuration.md#health-series-in-your-own-registry).
 
 ## Session Context
 

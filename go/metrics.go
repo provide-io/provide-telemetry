@@ -5,6 +5,7 @@ package telemetry
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"math"
 	"sync/atomic"
@@ -16,6 +17,7 @@ type Option func(*_instrumentOptions)
 type _instrumentOptions struct {
 	description string
 	unit        string
+	boundaries  []float64
 }
 
 func (o *_instrumentOptions) snapshot() InstrumentOptions {
@@ -36,6 +38,34 @@ func WithDescription(desc string) Option {
 // WithUnit sets the unit label on the instrument.
 func WithUnit(unit string) Option {
 	return func(o *_instrumentOptions) { o.unit = unit }
+}
+
+// WithBoundaries sets a histogram's bucket boundaries: the upper bound of each
+// finite bucket, in ascending order. The +Inf bucket is always added; do not
+// list it. A view the host configured on its own MeterProvider wins over these.
+//
+// Boundaries that are not strictly increasing and finite are ignored with a
+// warning, leaving the default buckets. Other instruments ignore the option.
+func WithBoundaries(boundaries ...float64) Option {
+	return func(o *_instrumentOptions) { o.boundaries = boundaries }
+}
+
+// _validBoundaries returns boundaries, or nil for the default buckets when there
+// are none or they cannot be used; the latter is logged.
+func _validBoundaries(name string, boundaries []float64) []float64 {
+	previous := math.Inf(-1)
+	for _, b := range boundaries {
+		// Negated so that NaN, which compares false to everything, is refused.
+		if !(b > previous) || math.IsInf(b, 1) {
+			if logger := Logger(); logger != nil {
+				logger.Warn("metrics.histogram.invalid_boundaries",
+					slog.String("instrument", name), slog.String("boundaries", fmt.Sprint(boundaries)))
+			}
+			return nil
+		}
+		previous = b
+	}
+	return boundaries
 }
 
 // _applyOptions applies all Option functions to a fresh _instrumentOptions.
@@ -206,12 +236,22 @@ func NewGauge(name string, opts ...Option) Gauge {
 // NewHistogram creates a named Histogram with in-process atomic fallback.
 func NewHistogram(name string, opts ...Option) Histogram {
 	applied := _applyOptions(opts)
+	applied.boundaries = _validBoundaries(name, applied.boundaries)
 	if backend := _activeBackend(); backend != nil {
-		if histogram, ok := backend.NewHistogram(name, applied.snapshot()); ok && histogram != nil {
+		if histogram, ok := _newBackendHistogram(backend, name, applied); ok && histogram != nil {
 			return &_backendHistogram{name: name, inner: histogram}
 		}
 	}
 	return &_atomicHistogram{name: name}
+}
+
+func _newBackendHistogram(backend Backend, name string, applied *_instrumentOptions) (Histogram, bool) {
+	if len(applied.boundaries) > 0 {
+		if b, ok := backend.(BoundariesBackend); ok {
+			return b.NewHistogramWithBoundaries(name, applied.snapshot(), applied.boundaries)
+		}
+	}
+	return backend.NewHistogram(name, applied.snapshot())
 }
 
 // GetMeter returns a named backend meter when an optional provider backend has

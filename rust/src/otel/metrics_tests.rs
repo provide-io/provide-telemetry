@@ -138,7 +138,7 @@ fn install_with_unreachable_endpoint_succeeds_under_fail_open() {
     };
     record_counter_add(meta("test.counter"), 1.0, None);
     record_gauge_set(meta("test.gauge"), 42.0, None);
-    record_histogram(meta("test.histogram"), 0.123, None);
+    record_histogram(meta("test.histogram"), &[], 0.123, None);
 
     shutdown_meter_provider(None);
 }
@@ -210,8 +210,8 @@ fn get_or_create_instruments_reuse_cached_instances() {
     let _ = get_or_create_counter("reuse.counter", None, None);
     let _ = get_or_create_gauge("reuse.gauge", None, None);
     let _ = get_or_create_gauge("reuse.gauge", None, None);
-    let _ = get_or_create_histogram("reuse.histogram", None, None);
-    let _ = get_or_create_histogram("reuse.histogram", None, None);
+    let _ = get_or_create_histogram("reuse.histogram", None, None, &[]);
+    let _ = get_or_create_histogram("reuse.histogram", None, None, &[]);
 
     assert_eq!(
         crate::_lock::lock(COUNTERS.get().expect("counter cache must exist")).len(),

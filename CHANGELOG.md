@@ -48,6 +48,18 @@ which OpenTelemetry releases they work with.
   - The rule is `reserved_root_fields.replacement_reporting` in
     `spec/telemetry-api.yaml`, and the contract case
     `reserved_root_fields_replacement_reported` checks it in all five SDKs.
+- **Histogram bucket boundaries, in all five languages.** `histogram()` takes the
+  upper bounds of its finite buckets when it is created: `boundaries=[...]` in
+  Python, `{ boundaries: [...] }` in TypeScript, `WithBoundaries(...)` in Go,
+  `.with_boundaries(&[...])` in Rust and `Histogram(name, [...])` in C#. They
+  apply to OTLP and Prometheus alike. Boundaries that are not strictly increasing
+  and finite are ignored with a warning. (#99)
+- **The health series in a registry the host owns, in all five languages.**
+  `register_health_metrics(registry, prefix)` serves the `provide_telemetry_*`
+  series from the host's own `prometheus_client`, `prom-client`,
+  `client_golang`, `prometheus-client` (Rust, behind the `prometheus-client`
+  feature) or `prometheus-net` registry, with an optional name prefix. A host
+  that brings its own `MeterProvider` could not see them before. (#99)
 - **Go: `LogDepth` names the caller of a logging adapter.** With
   `PROVIDE_LOG_INCLUDE_CALLER` on, a record's `filename` and `lineno` come from
   the slog record's program counter. A host that bridges another logging API

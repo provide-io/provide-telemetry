@@ -118,7 +118,7 @@ All implementations export equivalent APIs (signatures vary per language idiom):
 | Logging | `get_logger()`, `bind_context()`, `clear_context()` |
 | Tracing | `get_tracer()`, `trace` (decorator/wrapper), `extract_w3c_context()` |
 | Metrics | `counter()`, `gauge()`, `histogram()`, `observable_counter()`, `observable_gauge()`, `observable_up_down_counter()` |
-| Prometheus | `metrics_handler()`, `render_prometheus()` |
+| Prometheus | `metrics_handler()`, `render_prometheus()`, `register_health_metrics()` |
 | Policies | `set_sampling_policy()`, `set_queue_policy()`, `set_exporter_policy()` |
 | Safety | `register_cardinality_limit()`, `register_pii_rule()`, `replace_pii_rules()`, `get_pii_rules()` |
 | Health | `get_health_snapshot()` |

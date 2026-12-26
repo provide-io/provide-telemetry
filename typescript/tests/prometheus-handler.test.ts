@@ -38,7 +38,11 @@ afterEach(async () => {
 
 describe('metricsHandler', () => {
   it('exports exactly the Tier 2 surface', () => {
-    expect(Object.keys(entry).sort()).toEqual(['metricsHandler', 'renderPrometheus']);
+    expect(Object.keys(entry).sort()).toEqual([
+      'metricsHandler',
+      'registerHealthMetrics',
+      'renderPrometheus',
+    ]);
     expect(renderPrometheus).toBe(pull.renderPrometheus);
   });
 

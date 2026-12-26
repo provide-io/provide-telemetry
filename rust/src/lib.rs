@@ -92,6 +92,8 @@ pub use pii::{
     replace_pii_rules, reset_secret_patterns_for_tests, sanitize_payload, PIIMode, PIIRule,
     SecretPattern, DEFAULT_TRUNCATE_TO,
 };
+#[cfg(feature = "prometheus-client")]
+pub use prometheus::register_health_metrics;
 pub use prometheus::{metrics_handler, render_prometheus, MetricsResponse};
 pub use propagation::{
     bind_propagation_context, extract_w3c_context, parse_baggage, PropagationContext,

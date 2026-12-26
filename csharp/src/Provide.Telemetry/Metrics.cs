@@ -23,6 +23,18 @@ public interface IHistogram
     double Sum { get; }
 }
 
+/// <summary>A meter that supports histogram bucket boundaries.</summary>
+/// <remarks>
+/// Separate from <see cref="IMeter"/> so a meter written against the original
+/// interface keeps compiling; without it, histograms keep the default buckets.
+/// </remarks>
+public interface IBoundariesMeter
+{
+    /// <param name="boundaries">Finite, strictly increasing and not empty.</param>
+    IHistogram CreateHistogram(
+        string name, IReadOnlyList<double> boundaries, string? description = null, string? unit = null);
+}
+
 public interface IMeter
 {
     ICounter CreateCounter(string name, string? description = null, string? unit = null);
@@ -147,6 +159,34 @@ public static class Metrics
 
     public static IHistogram Histogram(string name, string? description = null, string? unit = null) =>
         GetMeter().CreateHistogram(name, description, unit);
+
+    /// <summary>Create a histogram with its own bucket boundaries.</summary>
+    /// <param name="boundaries">
+    /// The upper bounds of the finite buckets, ascending; the +Inf bucket is
+    /// always added. Boundaries that are not strictly increasing and finite are
+    /// ignored with a warning, leaving the default buckets.
+    /// </param>
+    public static IHistogram Histogram(
+        string name, IReadOnlyList<double> boundaries, string? description = null, string? unit = null)
+    {
+        ArgumentNullException.ThrowIfNull(boundaries);
+        var meter = GetMeter();
+        return UsableBoundaries(name, boundaries) && meter is IBoundariesMeter bounded
+            ? bounded.CreateHistogram(name, boundaries, description, unit)
+            : meter.CreateHistogram(name, description, unit);
+    }
+
+    private static bool UsableBoundaries(string name, IReadOnlyList<double> boundaries)
+    {
+        if (boundaries.Count == 0) return false;
+        if (boundaries.All(double.IsFinite) && boundaries.Zip(boundaries.Skip(1)).All(p => p.First < p.Second)) return true;
+        Setup.Warn("metrics.histogram.invalid_boundaries", new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["instrument"] = name,
+            ["boundaries"] = string.Join(", ", boundaries),
+        });
+        return false;
+    }
 
     /// <summary>Register <paramref name="callback"/> as a monotonic counter reporting cumulative totals.</summary>
     /// <remarks>

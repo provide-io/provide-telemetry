@@ -7,7 +7,7 @@ Idiomatic C# implementation of provide-telemetry at API parity with Python, Type
 | Package | Dependencies | What it gives you |
 | --- | --- | --- |
 | `Provide.Telemetry` | BCL only | The whole facade: logging, tracing, metrics, governance, health. Signals render locally. |
-| `Provide.Telemetry.OpenTelemetry` | `Provide.Telemetry` + OpenTelemetry + `Microsoft.Extensions.*` + YamlDotNet + BCrypt.Net-Next | OTLP delivery for all three signals, and the Prometheus pull handler and listener. |
+| `Provide.Telemetry.OpenTelemetry` | `Provide.Telemetry` + OpenTelemetry + `Microsoft.Extensions.*` + YamlDotNet + BCrypt.Net-Next + prometheus-net | OTLP delivery for all three signals, and the Prometheus pull handler and listener. |
 
 The core package has no exporter dependency, so an application that does not want
 OpenTelemetry on its dependency graph installs it alone and every call still works.

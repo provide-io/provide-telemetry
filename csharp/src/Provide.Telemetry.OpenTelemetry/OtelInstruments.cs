@@ -90,7 +90,7 @@ internal sealed class OtelSpan : ISpan
     }
 }
 
-internal sealed class OtelMeter : IMeter, IObservableMeter
+internal sealed class OtelMeter : IMeter, IObservableMeter, IBoundariesMeter
 {
     private readonly Meter _meter;
     public OtelMeter(Meter meter) => _meter = meter;
@@ -105,6 +105,13 @@ internal sealed class OtelMeter : IMeter, IObservableMeter
 
     public IHistogram CreateHistogram(string name, string? description = null, string? unit = null) =>
         new OtelHistogram(_meter.CreateHistogram<double>(name, unit, description), name);
+
+    public IHistogram CreateHistogram(
+        string name, IReadOnlyList<double> boundaries, string? description = null, string? unit = null) =>
+        new OtelHistogram(
+            _meter.CreateHistogram(
+                name, unit, description, tags: null, new InstrumentAdvice<double> { HistogramBucketBoundaries = boundaries }),
+            name);
 
     // Each observable's OTel callback defers to ObservableInstrument.Collect,
     // which owns the gates, the failure isolation and the unregister flag:

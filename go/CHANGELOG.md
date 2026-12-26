@@ -7,6 +7,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `WithBoundaries`: bucket boundaries for a histogram.
+- `otel.RegisterHealthMetrics`: the `provide_telemetry_*`
+  health series in a `client_golang` registry the host owns.
+
 ### Changed
 
 - **`go/otel` moves to OpenTelemetry Go v1.48.0** (`otlploghttp` v0.24.0,

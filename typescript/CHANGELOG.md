@@ -26,6 +26,12 @@ Two things to know when reading it:
   shares the logs global with this library. This package's own exports are
   unchanged.
 
+### Added
+
+- `histogram()` takes `boundaries`, the bucket boundaries.
+- `registerHealthMetrics` in `@provide-io/telemetry/prometheus`: the
+  `provide_telemetry_*` health series in a `prom-client` registry the host owns.
+
 ### Changed
 
 - **`PROVIDE_EXPORTER_*_RETRIES` is the only retry count.** The OpenTelemetry

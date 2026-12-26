@@ -109,6 +109,7 @@ api:
     - name: histogram
       kind: function
       required: true
+      note: "Takes optional bucket boundaries at creation; see prometheus_metrics.histogram_boundaries for the spelling per language and the rules."
     - name: observable_counter
       kind: function
       required: true
@@ -131,6 +132,10 @@ api:
       kind: function
       required: true
       note: "Returns (body, content_type) for one collection, for hosts whose server the handler does not fit."
+    - name: register_health_metrics
+      kind: function
+      required: true
+      note: "Registers the health series with a registry the host owns; see prometheus_metrics.host_registry. Not exported by browser TypeScript. Go exports it from the otel module, Rust behind the prometheus-client feature."
 
   propagation:
     - name: extract_w3c_context
@@ -1315,6 +1320,35 @@ prometheus_metrics:
     - "A series the latest callback run did not report is absent from the next Prometheus scrape, for all three kinds, even where the OpenTelemetry SDK keeps it in a cumulative collection."
     - "Registration returns a handle whose unregister stops the callback; unregistering twice is a no-op."
     - "Like the synchronous instruments, an observable binds to the provider live at creation. Created before setup, or with no provider, its callback is never invoked and unregister is a no-op, so create observables after setup."
+
+  histogram_boundaries:
+    spelling:
+      python: "histogram(name, ..., boundaries=[0.1, 1])"
+      typescript: "histogram(name, { boundaries: [0.1, 1] })"
+      go: "NewHistogram(name, WithBoundaries(0.1, 1))"
+      rust: "histogram(name, None, None).with_boundaries(&[0.1, 1.0])"
+      csharp: "Histogram(name, [0.1, 1])"
+    rules:
+      - "Boundaries are the upper bounds of the finite buckets, in ascending order. The +Inf bucket is always added and is never listed."
+      - "They are passed to OpenTelemetry as the instrument's advisory bucket boundaries, so they apply to OTLP and Prometheus alike, and a view the host configured for the instrument wins over them."
+      - "No boundaries, or an empty list, means the OpenTelemetry default buckets."
+      - "Boundaries that are not strictly increasing, or not all finite, are ignored: the histogram is created with the default buckets and one warning is logged, event metrics.histogram.invalid_boundaries. Creating an instrument never fails."
+      - "The in-process fallback keeps only count and sum, so boundaries have no effect without a provider."
+
+  host_registry:
+    clients:
+      python: prometheus_client CollectorRegistry
+      typescript: prom-client Registry
+      go: client_golang Registerer
+      rust: prometheus-client Registry
+      csharp: prometheus-net CollectorRegistry
+    rules:
+      - "register_health_metrics(registry, prefix) adds every health_metrics family to the host's registry. prefix is put in front of each name verbatim, separator included, and defaults to empty."
+      - "Names, types, labels and values are those of health_metrics, read from a fresh health snapshot at each scrape."
+      - "It does not depend on setup: it can be called before setup_telemetry(), and the series stay served after shutdown."
+      - "It changes nothing about metrics_handler(), which keeps serving the unprefixed series."
+      - "Registering the same names twice in one registry fails the way that client reports a duplicate."
+      - "Only calling this needs the client library, which stays an optional dependency; .NET has none, so there it is a dependency of the OpenTelemetry package."
 
   translation:
     reference: "github.com/prometheus/otlptranslator v1.0.0 (MetricNamer and LabelNamer)"

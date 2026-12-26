@@ -25,6 +25,8 @@
     <!-- The Prometheus listener's web config: bcrypt basic-auth hashes and the YAML file itself. -->
     <PackageReference Include="BCrypt.Net-Next" Version="4.2.1" />
     <PackageReference Include="YamlDotNet" Version="18.1.2" />
+    <!-- RegisterHealthMetrics: the health series in a registry the host owns. -->
+    <PackageReference Include="prometheus-net" Version="8.2.1" />
   </ItemGroup>
 
   <ItemGroup>

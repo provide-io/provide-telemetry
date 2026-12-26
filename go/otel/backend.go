@@ -357,12 +357,23 @@ func (b *_backend) NewGauge(name string, opts telemetry.InstrumentOptions) (tele
 }
 
 func (b *_backend) NewHistogram(name string, opts telemetry.InstrumentOptions) (telemetry.Histogram, bool) {
+	return b.NewHistogramWithBoundaries(name, opts, nil)
+}
+
+// NewHistogramWithBoundaries implements telemetry.BoundariesBackend.
+func (b *_backend) NewHistogramWithBoundaries(
+	name string, opts telemetry.InstrumentOptions, boundaries []float64,
+) (telemetry.Histogram, bool) {
 	provider := _effectiveMeterProvider()
 	if provider == nil {
 		return nil, false
 	}
 	meter := provider.Meter("provide.telemetry")
-	histogram, err := meter.Float64Histogram(name, _histogramOptions(opts)...)
+	options := _histogramOptions(opts)
+	if len(boundaries) > 0 {
+		options = append(options, otelmetric.WithExplicitBucketBoundaries(boundaries...))
+	}
+	histogram, err := meter.Float64Histogram(name, options...)
 	if err != nil {
 		return nil, false
 	}

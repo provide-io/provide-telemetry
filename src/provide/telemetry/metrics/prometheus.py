@@ -17,13 +17,13 @@ from __future__ import annotations
 
 import dataclasses
 import threading
-from collections.abc import Awaitable, Callable, MutableMapping
+from collections.abc import Awaitable, Callable, Iterator, MutableMapping
 from typing import Any
 
 from provide.telemetry.exceptions import TelemetryError
 from provide.telemetry.metrics import _prom_render as render
 
-__all__ = ["metrics_handler", "render_prometheus"]
+__all__ = ["metrics_handler", "register_health_metrics", "render_prometheus"]
 
 NOT_SET_UP = "not_set_up"
 READY = "ready"
@@ -146,6 +146,43 @@ def health_families(snapshot: Any) -> list[render.Family]:
     replacements = render.Family(_RESERVED_FIELD_REPLACEMENTS, "counter")
     replacements.samples.append(("", {}, float(snapshot.reserved_field_replacements)))
     return [*families, setup_error, receipts, replacements]
+
+
+class _HealthCollector:
+    """The health families as a prometheus_client collector."""
+
+    def __init__(self, prefix: str) -> None:
+        self._prefix = prefix
+
+    def describe(self) -> Iterator[Any]:
+        """What registration checks for duplicates; without it the client checks nothing."""
+        return self.collect()
+
+    def collect(self) -> Iterator[Any]:
+        from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily
+
+        from provide.telemetry.health import get_health_snapshot
+
+        kinds = {"counter": CounterMetricFamily, "gauge": GaugeMetricFamily}
+        for family in health_families(get_health_snapshot()):
+            # Every sample of a family carries the same label names.
+            labels = list(family.samples[0][1])
+            metric = kinds[family.kind](self._prefix + family.name, "", labels=labels)
+            for _, values, value in family.samples:
+                metric.add_metric(list(values.values()), value)
+            yield metric
+
+
+def register_health_metrics(registry: Any, prefix: str = "") -> None:
+    """Serve the provide_telemetry_* health series from a registry the host owns.
+
+    For a host that scrapes its own prometheus_client CollectorRegistry rather
+    than metrics_handler(). prefix goes in front of every name verbatim, so
+    include the separator ("myapp_"). The series are read from a fresh health
+    snapshot at each scrape, whether or not setup_telemetry() has run. Raises
+    the registry's own ValueError if the names are already registered.
+    """
+    registry.register(_HealthCollector(prefix))
 
 
 def _current() -> tuple[Any, render.RenderOptions] | str:

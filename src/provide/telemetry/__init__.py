@@ -72,7 +72,7 @@ if TYPE_CHECKING:
         observable_gauge,
         observable_up_down_counter,
     )
-    from provide.telemetry.metrics.prometheus import metrics_handler, render_prometheus
+    from provide.telemetry.metrics.prometheus import metrics_handler, register_health_metrics, render_prometheus
     from provide.telemetry.pii import (
         PIIRule,
         get_pii_rules,
@@ -220,6 +220,7 @@ __all__ = [
     "register_cardinality_limit",
     "register_classification_rule",
     "register_classification_rules",
+    "register_health_metrics",
     "register_pii_rule",
     "register_secret_pattern",
     "reload_runtime_from_env",

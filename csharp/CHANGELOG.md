@@ -8,6 +8,13 @@ languages; this file covers only what shipped to NuGet.
 
 ## [Unreleased]
 
+### Added
+
+- `Histogram(name, boundaries, ...)`: bucket boundaries for a histogram.
+- `PrometheusMetrics.RegisterHealthMetrics`: the `provide_telemetry_*`
+  health series in a prometheus-net registry the host owns. The OpenTelemetry
+  package now depends on `prometheus-net` 8.2.1.
+
 ### Changed
 
 - OpenTelemetry 1.22.0, Microsoft.Extensions 11.0.1 and BCrypt.Net-Next 4.2.1.

@@ -19,6 +19,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { writeResponse } from './prom-http.js';
 import { responseFor } from './prom-pull.js';
 
+export { registerHealthMetrics } from './prom-host-registry.js';
+export type { HostRegistry } from './prom-host-registry.js';
 export { renderPrometheus } from './prom-pull.js';
 export type { PrometheusResponseBody } from './prom-pull.js';
 
