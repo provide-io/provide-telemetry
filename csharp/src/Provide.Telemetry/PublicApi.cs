@@ -48,6 +48,11 @@ public static class ProvideTelemetry
     public static IHistogram Histogram(string name, string? description = null, string? unit = null) =>
         Metrics.Histogram(name, description, unit);
 
+    /// <inheritdoc cref="Metrics.Histogram(string, IReadOnlyList{double}, string, string)"/>
+    public static IHistogram Histogram(
+        string name, IReadOnlyList<double> boundaries, string? description = null, string? unit = null) =>
+        Metrics.Histogram(name, boundaries, description, unit);
+
     public static ObservableInstrument ObservableCounter(
         string name, Func<IEnumerable<Observation>> callback, string? description = null, string? unit = null) =>
         Metrics.ObservableCounter(name, callback, description, unit);

@@ -18,6 +18,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 use crate::errors::TelemetryError;
 use crate::health::{get_health_snapshot, HealthSnapshot};
 
+#[cfg(feature = "prometheus-client")]
+mod host_registry;
+#[cfg(feature = "prometheus-client")]
+pub use host_registry::register_health_metrics;
+
 pub(crate) mod names;
 pub(crate) mod render;
 

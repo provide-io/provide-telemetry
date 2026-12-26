@@ -49,6 +49,16 @@ export interface MetricOptions {
   unit?: string;
 }
 
+/** Options for histogram(). */
+export interface HistogramOptions extends MetricOptions {
+  /**
+   * Upper bounds of the finite buckets, ascending; the +Inf bucket is always
+   * added. Boundaries that are not strictly increasing and finite are ignored
+   * with a warning, leaving the default buckets.
+   */
+  boundaries?: readonly number[];
+}
+
 /**
  * Wrapper around OTel Counter that gates add() through sampling + backpressure.
  */
@@ -214,12 +224,30 @@ export function gauge(name: string, options?: MetricOptions): GaugeInstrument {
   return new GaugeInstrument(name, inner);
 }
 
+/** Whether boundaries should replace the default buckets; warns when they cannot. */
+function usableBoundaries(name: string, boundaries: readonly number[]): boolean {
+  if (boundaries.length === 0) return false;
+  if (boundaries.every((b, i) => Number.isFinite(b) && (i === 0 || b > boundaries[i - 1]))) {
+    return true;
+  }
+  console.warn(
+    `[provide/telemetry] metrics.histogram.invalid_boundaries: instrument=${name} boundaries=${boundaries.join(', ')}`,
+  );
+  return false;
+}
+
 /**
  * Create a histogram for recording distributions (latencies, sizes).
- * Mirrors Python: histogram(name, description, unit)
+ * Mirrors Python: histogram(name, description, unit, boundaries)
  */
-export function histogram(name: string, options?: MetricOptions): HistogramInstrument {
-  const inner = metrics.getMeter(METER_NAME).createHistogram(name, options);
+export function histogram(name: string, options?: HistogramOptions): HistogramInstrument {
+  const { boundaries = [], ...otelOptions } = options ?? {};
+  const inner = metrics.getMeter(METER_NAME).createHistogram(name, {
+    ...otelOptions,
+    ...(usableBoundaries(name, boundaries) && {
+      advice: { explicitBucketBoundaries: [...boundaries] },
+    }),
+  });
   return new HistogramInstrument(name, inner);
 }
 

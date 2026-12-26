@@ -284,6 +284,32 @@ health_metrics:
     expected_samples:
       - {metric: provide_telemetry_setup_error, labels: {}, value: 0}
 
+# Bucket boundaries given when a histogram is created. records are the values
+# recorded; expected_buckets are the cumulative [le, count] pairs a scrape
+# serves. A case without expected_buckets must serve the default boundaries,
+# whose first two are le="0" and le="5", and log one warning if warns is true.
+histogram_boundaries:
+  - id: custom
+    boundaries: [0.1, 1, 2.5]
+    records: [0.05, 1, 2, 7]
+    expected_buckets: [["0.1", 1], ["1", 2], ["2.5", 3], ["+Inf", 4]]
+  - id: single
+    boundaries: [5]
+    records: [3, 9]
+    expected_buckets: [["5", 1], ["+Inf", 2]]
+  - id: empty_is_default
+    boundaries: []
+    records: [1]
+    warns: false
+  - id: descending_is_ignored
+    boundaries: [5, 1]
+    records: [1]
+    warns: true
+  - id: duplicate_is_ignored
+    boundaries: [1, 1]
+    records: [1]
+    warns: true
+
 # Tier 1: each SDK's prometheus_push_probe records these instruments and pushes
 # them over OTLP to a Prometheus 3 OTLP receiver configured with the default
 # translation strategy (infra/prometheus/prometheus.yml). The E2E test then

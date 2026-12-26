@@ -347,6 +347,7 @@ fn get_or_create_histogram(
     name: &str,
     description: Option<&str>,
     unit: Option<&str>,
+    boundaries: &[f64],
 ) -> Histogram<f64> {
     let map = HISTOGRAMS.get_or_init(empty_histogram_cache_mutex);
     let mut guard = crate::_lock::lock(map);
@@ -360,6 +361,9 @@ fn get_or_create_histogram(
     }
     if let Some(unit) = unit {
         builder = builder.with_unit(unit.to_string());
+    }
+    if !boundaries.is_empty() {
+        builder = builder.with_boundaries(boundaries.to_vec());
     }
     let histogram = builder.build();
     guard.insert(name.to_string(), histogram.clone());
@@ -399,11 +403,12 @@ pub(crate) fn record_gauge_set(
 
 pub(crate) fn record_histogram(
     meta: InstrumentMeta<'_>,
+    boundaries: &[f64],
     value: f64,
     attrs: Option<&BTreeMap<String, String>>,
 ) {
     let kvs = attrs_to_kvs(attrs);
-    get_or_create_histogram(meta.name, meta.description, meta.unit).record(value, &kvs);
+    get_or_create_histogram(meta.name, meta.description, meta.unit, boundaries).record(value, &kvs);
 }
 
 #[cfg(test)]

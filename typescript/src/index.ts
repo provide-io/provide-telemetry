@@ -69,7 +69,14 @@ export {
   GaugeInstrument,
   HistogramInstrument,
 } from './metrics.js';
-export type { Counter, Histogram, Meter, MetricOptions, UpDownCounter } from './metrics.js';
+export type {
+  Counter,
+  Histogram,
+  HistogramOptions,
+  Meter,
+  MetricOptions,
+  UpDownCounter,
+} from './metrics.js';
 export {
   observableCounter,
   observableGauge,

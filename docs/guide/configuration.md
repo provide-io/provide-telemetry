@@ -414,6 +414,36 @@ whose `Func<IEnumerable<Observation>>` callback returns an
 live in `Provide.Telemetry.OpenTelemetry`; the core package stays
 OpenTelemetry-free.
 
+### Health series in your own registry
+
+A host that scrapes its own Prometheus client registry, for example because it
+brings its own `MeterProvider`, can add the `provide_telemetry_*` series to it.
+The prefix is optional and goes in front of every name as written, so include the
+separator. Values are read at each scrape.
+
+```python
+register_health_metrics(registry, "myapp_")  # prometheus_client CollectorRegistry
+```
+
+```typescript
+import { registerHealthMetrics } from '@provide-io/telemetry/prometheus';
+
+registerHealthMetrics(registry, 'myapp_'); // prom-client Registry
+```
+
+```go
+err := otel.RegisterHealthMetrics(registry, "myapp_") // client_golang Registerer
+```
+
+```rust
+// Needs the `prometheus-client` cargo feature.
+provide_telemetry::register_health_metrics(&mut registry, "myapp_"); // prometheus-client Registry
+```
+
+```csharp
+PrometheusMetrics.RegisterHealthMetrics(registry, "myapp_"); // prometheus-net CollectorRegistry
+```
+
 ## Resource Attributes
 
 Every emitted trace, metric, and log carries an OTel **Resource** identifying

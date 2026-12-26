@@ -42,13 +42,14 @@ fn maybe_record_gauge_set(
 #[cfg(feature = "otel")]
 fn maybe_record_histogram(
     meta: crate::otel::metrics::InstrumentMeta<'_>,
+    boundaries: &[f64],
     value: f64,
     attributes: Option<&BTreeMap<String, String>>,
 ) {
     if !crate::otel::metrics::meter_provider_installed() {
         return;
     }
-    crate::otel::metrics::record_histogram(meta, value, attributes);
+    crate::otel::metrics::record_histogram(meta, boundaries, value, attributes);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -218,10 +219,36 @@ pub struct Histogram {
     description: Option<String>,
     #[cfg_attr(not(feature = "otel"), allow(dead_code))]
     unit: Option<String>,
+    #[cfg_attr(not(feature = "otel"), allow(dead_code))]
+    boundaries: Vec<f64>,
     state: Arc<Mutex<HistogramState>>,
 }
 
+/// Whether every boundary is finite and larger than the one before it.
+fn boundaries_usable(boundaries: &[f64]) -> bool {
+    boundaries.iter().all(|b| b.is_finite()) && boundaries.windows(2).all(|w| w[0] < w[1])
+}
+
 impl Histogram {
+    /// Set the bucket boundaries: the upper bound of each finite bucket, in
+    /// ascending order. The `+Inf` bucket is always added. Call it before the
+    /// first `record`; the first histogram of a name to record fixes its buckets.
+    ///
+    /// Boundaries that are not strictly increasing and finite are ignored with
+    /// a warning on stderr, leaving the default buckets.
+    #[must_use]
+    pub fn with_boundaries(mut self, boundaries: &[f64]) -> Self {
+        if boundaries_usable(boundaries) {
+            self.boundaries = boundaries.to_vec();
+        } else {
+            eprintln!(
+                "provide_telemetry: metrics.histogram.invalid_boundaries {} {boundaries:?}",
+                self.name
+            );
+        }
+        self
+    }
+
     #[cfg(feature = "otel")]
     fn otel_meta(&self) -> crate::otel::metrics::InstrumentMeta<'_> {
         crate::otel::metrics::InstrumentMeta {
@@ -252,7 +279,12 @@ impl Histogram {
         drop(state);
         #[cfg(feature = "otel")]
         {
-            maybe_record_histogram(self.otel_meta(), value, attributes.as_ref());
+            maybe_record_histogram(
+                self.otel_meta(),
+                &self.boundaries,
+                value,
+                attributes.as_ref(),
+            );
         }
         #[cfg(not(feature = "otel"))]
         let _ = &attributes;
@@ -307,6 +339,7 @@ pub fn histogram(name: &str, description: Option<&str>, unit: Option<&str>) -> H
         name: name.to_string(),
         description: description.map(str::to_string),
         unit: unit.map(str::to_string),
+        boundaries: Vec::new(),
         state: Arc::new(Mutex::new(HistogramState::default())),
     }
 }
