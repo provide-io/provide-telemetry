@@ -1,0 +1,86 @@
+# SPDX-FileCopyrightText: Copyright (C) 2026 provide.io llc
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-Comment: Part of provide-telemetry.
+#
+# Cases for the request_tracing contract in spec/telemetry-api.yaml. Every SDK's
+# unit tests read this file. A key that is null must be absent from what the SDK
+# produced.
+
+injection:
+  - id: bound_sampled
+    traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+    tracestate: "vendor=a"
+    expected:
+      traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+      tracestate: "vendor=a"
+  - id: bound_unsampled_stays_unsampled
+    traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00"
+    tracestate: null
+    expected:
+      traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00"
+      tracestate: null
+  - id: malformed_traceparent_binds_nothing
+    traceparent: "00-nothex-00f067aa0ba902b7-01"
+    tracestate: null
+    expected: {traceparent: null, tracestate: null}
+  - id: nothing_bound
+    traceparent: null
+    tracestate: null
+    expected: {traceparent: null, tracestate: null}
+
+server:
+  - id: matched_route
+    method: GET
+    url: "http://shop.example/users/42?token=secret"
+    route: "/users/{id}"
+    status: 200
+    span_name: "GET /users/{id}"
+    error_status: false
+    span_attributes: {http.request.method: GET, url.scheme: http, url.path: "/users/42", http.route: "/users/{id}", http.response.status_code: 200, error.type: null}
+  - id: unmatched_route
+    method: GET
+    url: "http://shop.example/wp-admin/x"
+    route: null
+    status: 404
+    span_name: "GET"
+    error_status: false
+    span_attributes: {http.request.method: GET, url.scheme: http, url.path: "/wp-admin/x", http.route: null, http.response.status_code: 404, error.type: null}
+  - id: server_error
+    method: POST
+    url: "http://shop.example/orders"
+    route: "/orders"
+    status: 503
+    span_name: "POST /orders"
+    error_status: true
+    span_attributes: {http.request.method: POST, url.scheme: http, url.path: "/orders", http.route: "/orders", http.response.status_code: 503, error.type: "503"}
+  - id: unknown_method
+    method: BREW
+    url: "http://shop.example/pot"
+    route: null
+    status: 405
+    span_name: "HTTP"
+    error_status: false
+    span_attributes: {http.request.method: _OTHER, url.scheme: http, url.path: "/pot", http.route: null, http.response.status_code: 405, error.type: null}
+
+client:
+  - id: ok_with_secrets_in_url
+    method: GET
+    url: "https://user:pw@api.example/v1/items?key=secret#part"
+    status: 200
+    span_name: "GET"
+    error_status: false
+    span_attributes: {http.request.method: GET, url.full: "https://api.example/v1/items", server.address: api.example, server.port: 443, http.response.status_code: 200, error.type: null}
+  - id: client_error_with_port
+    method: DELETE
+    url: "http://api.example:8080/v1/items/7"
+    status: 404
+    span_name: "DELETE"
+    error_status: true
+    span_attributes: {http.request.method: DELETE, url.full: "http://api.example:8080/v1/items/7", server.address: api.example, server.port: 8080, http.response.status_code: 404, error.type: "404"}
+  - id: server_error
+    method: POST
+    url: "http://api.example/v1/items"
+    status: 500
+    span_name: "POST"
+    error_status: true
+    span_attributes: {http.request.method: POST, url.full: "http://api.example/v1/items", server.address: api.example, server.port: 80, http.response.status_code: 500, error.type: "500"}

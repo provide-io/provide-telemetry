@@ -158,8 +158,8 @@ api:
       required: true
     - name: inject_traceparent
       kind: function
-      required: false
-      note: "Outbound W3C trace-context injection into a headers mapping. Prefers live OTel span context; falls back to facade contextvars. Python-first; other languages owed."
+      required: true
+      note: "Writes the current trace context into an outbound headers mapping; see request_tracing.injection."
 
   sampling:
     - name: get_sampling_policy
@@ -1514,6 +1514,87 @@ prometheus_metrics:
       - {field: setup_error, metric: provide_telemetry_setup_error, type: gauge, value: "1 when setup_error is non-empty, else 0"}
       - {field: receipt_failures, metric: provide_telemetry_receipt_failures_total, type: counter}
       - {field: reserved_field_replacements, metric: provide_telemetry_reserved_field_replacements_total, type: counter}
+
+# Tracing one request from service to service. The cases every SDK must pass are
+# in spec/request_tracing_fixtures.yaml.
+request_tracing:
+  description: >
+    A server middleware continues the caller's trace and opens a server span for
+    each request; a client wrapper opens a client span for each outbound call and
+    sends the trace on. Both are optional: an application that uses neither, and
+    does not install the framework, gets no new dependency.
+  joining:
+    - "After bind_propagation_context with a valid traceparent, the next span started is a child of that remote span: same trace_id, the remote span as parent, and the remote sampled flag and tracestate as the parent's, so a ParentBased sampler follows the caller's decision."
+    - "The binding ends where the language's bind scope ends (clear, guard drop, derived context). A span started inside another local span started after the bind is that span's child, not the remote's."
+    - "With no live tracer provider, a facade span that generates IDs keeps the bound trace_id and generates only a span_id, so logs still correlate. With nothing bound it generates both."
+  injection:
+    - "inject_traceparent writes version-00 traceparent, and tracestate when there is one, for the live span if there is one, else for the bound trace_id and span_id. With neither, or with an ID that is not valid lowercase hex, the headers are unchanged."
+    - "The flags are the live span's. Without a live span they are the bound traceparent's when it has the same trace_id, else 01: a service without OpenTelemetry must not turn an unsampled trace into a sampled one."
+    - "A tracestate that does not fit the W3C grammar is never written. Header names already present are replaced, whatever their case, never duplicated."
+  span_kind:
+    - "The kinds are internal, server and client. Every existing entry point keeps opening internal spans."
+    - "A server or client span goes through the same consent, sampling and backpressure gates as any other span. A refused span never refuses the request."
+  entry_points:
+    python:
+      server: "provide.telemetry.asgi.TelemetryMiddleware"
+      client: "provide.telemetry.httpx.TelemetryTransport and AsyncTelemetryTransport"
+      span_kind: "server_span(name, **attrs) and client_span(name, **attrs), context managers like span()"
+      package: "extra: httpx"
+    typescript:
+      server: "telemetryMiddleware(options) from @provide-io/telemetry/express"
+      client: "createTracedFetch(options)"
+      span_kind: "withSpan(name, { kind, attributes }, (span) => ...)"
+      package: "no new dependency: the middleware uses only node:http shapes, the client wraps a fetch"
+    go:
+      server: "HTTPMiddleware(next http.Handler, opts ...HTTPOption) http.Handler"
+      client: "NewHTTPTransport(base http.RoundTripper, opts ...HTTPOption) http.RoundTripper"
+      span_kind: "TraceWithOptions(ctx, name, SpanOptions{Kind, Attributes}, func(ctx, Span) error) error"
+      package: "root module, standard library only"
+    rust:
+      server: "http_server::TelemetryLayer, a tower Layer for axum"
+      client: "http_client::send(&reqwest::Client, reqwest::Request)"
+      span_kind: "trace_with(name, SpanOptions, callback) and trace_future(name, SpanOptions, future)"
+      package: "cargo features: tower, reqwest-client"
+    csharp:
+      server: "app.UseProvideTelemetry(options)"
+      client: "TelemetryHttpHandler : DelegatingHandler"
+      span_kind: "Tracing.Trace(name, SpanOptions, Action<ISpan>), its Func<ISpan, T> overload and TraceAsync"
+      package: "server: new package Provide.Telemetry.AspNetCore; client: Provide.Telemetry"
+  options:
+    trust_incoming_trace:
+      default: true
+      note: "Server only. False ignores the request's traceparent, tracestate and baggage, so a public endpoint always starts its own trace. x-request-id and x-session-id are still read."
+  server:
+    - "For each request, in this order: read the W3C headers through extract_w3c_context's guards, bind request_id (x-request-id, else a new 32-digit hex ID), session_id (x-session-id, else the session_id baggage entry) and the propagation context, open the server span, call the application."
+    - "The span is named '{method} {route}' with the framework's route template, or '{method}' when the framework matched none. The raw path is never in a span name. A route known only after the application ran renames the span."
+    - "An application error is recorded on the span, sets the error status and is re-raised unchanged. A 5xx response sets the error status without an exception event. A 4xx response does not set it."
+    - "Everything bound is restored when the request ends, also after an error, a cancellation or a client that disconnects."
+    - "If a valid local span is already current when the request arrives, other instrumentation covers it: no server span and no duration metric, everything else as usual. C# judges by whether the Microsoft.AspNetCore activity source has listeners, because ASP.NET Core opens an activity of its own either way."
+    - "The span and the metric cover the time until the response is finished, or until the handler returns where the framework gives no later signal."
+  client:
+    - "Opens a client span named after the method, injects its context into the request, sends it, and records the status."
+    - "A request that already carries a traceparent is sent unchanged, with no span and no metric: other instrumentation or the caller covers it."
+    - "The caller's request object and header mapping are not modified where the client library allows a copy."
+    - "A transport error is recorded on the span, sets the error status and is re-raised unchanged. A 4xx or 5xx response sets the error status and is returned as it is."
+    - "Without a live span, the bound context is still injected."
+  attributes:
+    description: "OpenTelemetry semantic conventions for HTTP. Never recorded: the query string, userinfo in a URL, headers, bodies."
+    server_span: [http.request.method, url.scheme, url.path, http.route, http.response.status_code, error.type]
+    client_span: [http.request.method, url.full, server.address, server.port, http.response.status_code, error.type]
+    server_metric: [http.request.method, url.scheme, http.route, http.response.status_code, error.type]
+    client_metric: [http.request.method, server.address, server.port, http.response.status_code, error.type]
+    rules:
+      - "http.request.method is one of CONNECT, DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT, TRACE, case-sensitive; anything else is _OTHER, and the span is named HTTP in its place. A caller cannot create unbounded span names or series."
+      - "url.full loses its userinfo, query and fragment. http.route, http.response.status_code and error.type are absent when there is nothing to report."
+      - "error.type is the status code as a string for an error status, or the exception's type name. For a server only 5xx is an error, for a client 4xx is too."
+      - "server.port is always present on a client, with the scheme's default when the URL has none."
+  metrics:
+    names: {server: http.server.request.duration, client: http.client.request.duration}
+    unit: s
+    boundaries: [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10]
+    rules:
+      - "One histogram measurement per request through the facade's histogram, so the metric gates and cardinality limits apply. It does not depend on the span being sampled."
+      - "http.requests.total, http.errors.total and http.request.duration_ms are unchanged and still opt-in."
 
 required_behaviors:
   - id: graceful_degradation
