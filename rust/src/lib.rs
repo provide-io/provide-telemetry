@@ -60,8 +60,8 @@ pub use consent::{
     should_allow, ConsentLevel,
 };
 pub use context::{
-    bind_context, bind_session_context, clear_context, clear_session_context, get_session_id,
-    unbind_context,
+    bind_context, bind_session_context, capture_context, clear_context, clear_session_context,
+    get_session_id, unbind_context, CapturedContext, ContextScope,
 };
 pub use errors::{
     provider_immutable_error, ConfigurationError, EventSchemaError, ProviderImmutableError,

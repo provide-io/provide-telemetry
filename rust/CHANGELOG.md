@@ -9,6 +9,13 @@ they contained.
 
 ## [Unreleased]
 
+### Added
+
+- `capture_context`, `CapturedContext::scope` and `CapturedContext::run`: carry
+  the bound fields, session id and trace ids into `tokio::spawn`,
+  `spawn_blocking` or any other executor. A scoped future has its own context at
+  every poll, so futures joined inside one task no longer share one.
+
 ## [0.12.0] — 2026-12-26
 
 ### Added
@@ -214,7 +221,7 @@ they contained.
 - **Control stripping matches the other SDKs** — exactly the C0/C1 classes
   the others strip, applied before truncation rather than after.
 - **Credentialed OTLP endpoints are accepted** — the userinfo colon in
-  `https://user:pw@collector.example` was read as an empty-port separator
+  `https://user:pw@collector.example` was read as an empty-port separator <!-- pragma: allowlist secret -->
   and the endpoint refused.
 
 ### Added

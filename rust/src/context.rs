@@ -5,8 +5,11 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::task::{Context as TaskContext, Poll};
 
 use serde_json::Value;
 
@@ -182,6 +185,151 @@ pub(crate) fn reset_trace_context_for_tests() {
     }
 }
 
+/// Put `next` in the current scope's slot and return what the slot held.
+pub(crate) fn swap_snapshot(next: ContextSnapshot) -> ContextSnapshot {
+    match current_scope_key() {
+        ContextScopeKey::Task(task_id) => {
+            let mut map = crate::_lock::lock(task_contexts());
+            let previous = map.remove(&task_id).unwrap_or_default();
+            // An empty snapshot is stored as no entry, as set_snapshot_for_key does.
+            if next != ContextSnapshot::default() {
+                map.insert(task_id, next);
+            }
+            previous
+        }
+        ContextScopeKey::Thread => {
+            THREAD_CONTEXT.with(|ctx| std::mem::replace(&mut *ctx.borrow_mut(), next))
+        }
+    }
+}
+
+/// The context of one moment, to run other work in later.
+///
+/// The guard-based functions ([`bind_context`], [`bind_session_context`],
+/// `set_trace_context`, `bind_propagation_context`) write to a slot that belongs
+/// to the current tokio task, or to the current thread outside a task. A new
+/// task or a blocking thread starts with an empty slot, and futures joined
+/// inside one task share one. A `CapturedContext` carries the fields, the
+/// session id and the trace ids (and, with the `otel` feature, the current
+/// OpenTelemetry context) to wherever the work runs:
+///
+/// ```
+/// use provide_telemetry::{bind_context, capture_context, context::get_context};
+/// use serde_json::json;
+///
+/// # let runtime = tokio::runtime::Builder::new_multi_thread().build().unwrap();
+/// # runtime.block_on(async {
+/// let _request = bind_context([("request_id", json!("req-1"))]);
+///
+/// // Into a spawned task.
+/// let task = tokio::spawn(capture_context().scope(async {
+///     get_context().get("request_id").cloned()
+/// }));
+/// assert_eq!(task.await.unwrap(), Some(json!("req-1")));
+///
+/// // Into a blocking thread.
+/// let captured = capture_context();
+/// let blocking = tokio::task::spawn_blocking(move || {
+///     captured.run(|| get_context().get("request_id").cloned())
+/// });
+/// assert_eq!(blocking.await.unwrap(), Some(json!("req-1")));
+/// # });
+/// ```
+///
+/// Nothing flows back: what the work binds stays inside it.
+#[derive(Clone)]
+pub struct CapturedContext {
+    snapshot: ContextSnapshot,
+    #[cfg(feature = "otel")]
+    otel: opentelemetry::Context,
+}
+
+/// Capture the current context. See [`CapturedContext`].
+pub fn capture_context() -> CapturedContext {
+    CapturedContext {
+        snapshot: current_snapshot(),
+        #[cfg(feature = "otel")]
+        otel: opentelemetry::Context::current(),
+    }
+}
+
+/// The captured context is current for as long as this lives.
+struct Entered<'a> {
+    // Holds the displaced ambient snapshot while entered.
+    slot: &'a mut ContextSnapshot,
+    #[cfg(feature = "otel")]
+    _otel: opentelemetry::ContextGuard,
+}
+
+impl Drop for Entered<'_> {
+    fn drop(&mut self) {
+        // Keep what the work left bound, for its next poll, and put the
+        // ambient snapshot back. Runs on unwind too.
+        let ambient = std::mem::take(self.slot);
+        *self.slot = swap_snapshot(ambient);
+    }
+}
+
+impl CapturedContext {
+    fn enter(&mut self) -> Entered<'_> {
+        self.snapshot = swap_snapshot(std::mem::take(&mut self.snapshot));
+        Entered {
+            slot: &mut self.snapshot,
+            #[cfg(feature = "otel")]
+            _otel: self.otel.clone().attach(),
+        }
+    }
+
+    /// Run `future` in this context.
+    ///
+    /// The context is current during every poll, on whichever thread polls,
+    /// and while the future is dropped. Between polls the polling task or
+    /// thread has its own context back. No runtime is required.
+    pub fn scope<F: Future>(self, future: F) -> ContextScope<F> {
+        ContextScope {
+            context: self,
+            future: Some(Box::pin(future)),
+        }
+    }
+
+    /// Call `callback` in this context, on the current thread.
+    pub fn run<T>(mut self, callback: impl FnOnce() -> T) -> T {
+        let _entered = self.enter();
+        callback()
+    }
+}
+
+/// A future that runs in a [`CapturedContext`]. Made by
+/// [`CapturedContext::scope`].
+pub struct ContextScope<F> {
+    context: CapturedContext,
+    // Boxed so the scope is `Unpin`; `None` only while being dropped.
+    future: Option<Pin<Box<F>>>,
+}
+
+impl<F: Future> Future for ContextScope<F> {
+    type Output = F::Output;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<F::Output> {
+        let this = &mut *self;
+        let _entered = this.context.enter();
+        this.future
+            .as_mut()
+            .expect("the future is present until the scope is dropped")
+            .as_mut()
+            .poll(cx)
+    }
+}
+
+impl<F> Drop for ContextScope<F> {
+    fn drop(&mut self) {
+        // Guards the future still holds restore into this context, not into
+        // the context of whoever is dropping it.
+        let _entered = self.context.enter();
+        self.future = None;
+    }
+}
+
 impl Drop for ContextGuard {
     fn drop(&mut self) {
         if CONTEXT_EPOCH.load(Ordering::SeqCst) == self.epoch {
@@ -189,6 +337,10 @@ impl Drop for ContextGuard {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "context_scope_tests.rs"]
+mod scope_tests;
 
 #[cfg(test)]
 mod tests {
