@@ -122,7 +122,11 @@ fn render_scalar(value: &Value) -> String {
 
 fn build(env: &HashMap<String, String>) -> Option<BTreeMap<String, (String, String)>> {
     let config = TelemetryConfig::from_map(env).ok()?;
-    let serialized = serde_json::to_value(&config).ok()?;
+    let mut serialized = serde_json::to_value(&config).ok()?;
+    // This setting is applied alongside the config to preserve compatibility
+    // with exhaustive SamplingConfig literals. Measure the setup parser too.
+    let raw = env.get(super::FOLLOW_TRACE_ENV).map(String::as_str);
+    serialized["logs_follow_trace"] = Value::Bool(super::parse_follow_trace(raw).ok()?);
     let mut flat = BTreeMap::new();
     flatten(&serialized, "", &mut flat);
     Some(flat)

@@ -17,6 +17,19 @@ mod validate;
 pub use prometheus::PrometheusConfig;
 pub use redact::redact_config;
 
+pub(crate) const FOLLOW_TRACE_ENV: &str = "PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE";
+
+// Keep this separate from SamplingConfig so an existing exhaustive struct
+// literal still builds. Setup, reload and the config probe share this parser.
+pub(crate) fn parse_follow_trace(raw: Option<&str>) -> Result<bool, crate::ConfigurationError> {
+    parse::parse_bool(raw, false, FOLLOW_TRACE_ENV)
+}
+
+pub(crate) fn follow_trace_from_env() -> Result<bool, crate::TelemetryError> {
+    parse_follow_trace(std::env::var(FOLLOW_TRACE_ENV).ok().as_deref())
+        .map_err(|err| crate::TelemetryError::new(err.message))
+}
+
 /// Ceiling on exporter retries per signal, shared with the resilience layer's
 /// `MAX_EXPORT_ATTEMPTS` (retries + the first attempt). Mirrors TypeScript's
 /// `MAX_EXPORT_ATTEMPTS = 101`, so the same `PROVIDE_EXPORTER_*_RETRIES` value

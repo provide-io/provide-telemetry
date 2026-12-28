@@ -486,3 +486,21 @@ async fn build_exporter_carries_client_tls_over_grpc() {
         "OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE=/nonexistent/ca.crt: No such file or directory"
     );
 }
+
+#[test]
+fn duration_histograms_also_reach_an_adopted_meter_provider() {
+    let _guard = acquire_test_state_lock();
+    reset_telemetry_state();
+    let (provider, exported) = install_capturing_provider();
+    let host = crate::_lock::lock(meter_provider_slot()).take().unwrap();
+    crate::adopt_global_providers(crate::AdoptedProviders {
+        traces: false,
+        metrics: true,
+    });
+    let name = "http.client.request.duration";
+    histogram(name, None, Some("s")).record(0.01, None);
+    provider.force_flush().unwrap();
+    assert_eq!(exported_named(&exported, name), vec![meta(name, "", "s")]);
+    *crate::_lock::lock(meter_provider_slot()) = Some(host);
+    reset_telemetry_state();
+}

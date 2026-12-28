@@ -15,7 +15,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use opentelemetry::global;
-use opentelemetry::trace::{Span, Tracer};
+use opentelemetry::trace::{SpanContext, TraceContextExt, Tracer};
+use opentelemetry::{Context, KeyValue, SpanId, TraceFlags, TraceId};
 #[cfg(feature = "otel-grpc")]
 use opentelemetry_otlp::WithTonicConfig;
 use opentelemetry_otlp::{Protocol, RetryPolicy, SpanExporter, WithExportConfig, WithHttpConfig};
@@ -24,8 +25,9 @@ use opentelemetry_sdk::trace::{Sampler, SdkTracerProvider};
 use opentelemetry_sdk::Resource;
 
 use crate::config::TelemetryConfig;
-use crate::context::{set_trace_context_internal, ContextGuard};
+use crate::context::Bindings;
 use crate::errors::TelemetryError;
+use crate::tracer::{SpanKind, SpanOptions};
 
 use super::async_runtime::ProvideTokioRuntime;
 use super::endpoint::{resolve_protocol, validate_optional_endpoint, OtlpProtocol};
@@ -225,37 +227,57 @@ pub(crate) fn tracer_provider_installed() -> bool {
     crate::_lock::lock(tracer_provider_slot()).is_some()
 }
 
-/// Wraps an OTel boxed span + the trace-context guard so that on drop
-/// the span ends and the previous trace context is restored.
-pub(crate) struct OtelSpanGuard {
-    // BoxedSpan ends itself on drop. Keep it before the context guard so the
-    // SDK observes the active facade context through the complete span life.
-    _span: global::BoxedSpan,
-    _context_guard: ContextGuard,
-    // Exposed for tests / future callers; not read by the trace() entry
-    // point itself, hence the allow(dead_code).
-    #[allow(dead_code)]
-    pub trace_id: String,
-    #[allow(dead_code)]
-    pub span_id: String,
+fn remote_context(remote: &crate::propagation::TraceParent) -> SpanContext {
+    SpanContext::new(
+        TraceId::from_hex(&remote.trace_id).expect("validated trace id"),
+        SpanId::from_hex(&remote.span_id).expect("validated span id"),
+        TraceFlags::new(remote.flags),
+        true,
+        remote
+            .tracestate
+            .as_deref()
+            .and_then(|state| state.parse().ok())
+            .unwrap_or_default(),
+    )
 }
 
-/// Start a span via the installed global `TracerProvider`. Populates
-/// our trace-context contextvars so that downstream `log_event()`
-/// calls correlate to the same trace_id / span_id.
-pub(crate) fn start_span(name: &str) -> OtelSpanGuard {
-    let tracer = global::tracer("provide.telemetry");
-    let span = tracer.start(name.to_string());
-    let span_context = span.span_context();
-    let trace_id = format!("{}", span_context.trace_id());
-    let span_id = format!("{}", span_context.span_id());
-    let context_guard = set_trace_context_internal(Some(trace_id.clone()), Some(span_id.clone()));
-    OtelSpanGuard {
-        _span: span,
-        _context_guard: context_guard,
-        trace_id,
-        span_id,
+fn attribute((key, value): (String, serde_json::Value)) -> KeyValue {
+    match value {
+        serde_json::Value::String(s) => KeyValue::new(key, s),
+        serde_json::Value::Bool(b) => KeyValue::new(key, b),
+        serde_json::Value::Number(n) if n.is_i64() => KeyValue::new(key, n.as_i64().unwrap()),
+        serde_json::Value::Number(n) => KeyValue::new(key, n.as_f64().unwrap()),
+        other => KeyValue::new(key, other.to_string()),
     }
+}
+
+/// Supply an explicit remote parent for the first span after a bind. Nested
+/// spans use the attached local context, preserving the full parent chain.
+pub(crate) fn start_span(name: &str, options: SpanOptions, bindings: &Bindings) -> Context {
+    use opentelemetry::trace::SpanKind as Kind;
+    let mut parent = Context::current();
+    if !bindings.local {
+        if let Some(remote) = &bindings.remote {
+            parent = parent.with_remote_span_context(remote_context(remote));
+        }
+    }
+    let tracer = global::tracer("provide.telemetry");
+    let links = options
+        .links
+        .iter()
+        .filter_map(|value| crate::propagation::TraceParent::parse(value, None))
+        .map(|target| opentelemetry::trace::Link::with_context(remote_context(&target)))
+        .collect();
+    let builder = tracer
+        .span_builder(name.to_owned())
+        .with_kind(match options.kind {
+            SpanKind::Internal => Kind::Internal,
+            SpanKind::Server => Kind::Server,
+            SpanKind::Client => Kind::Client,
+        })
+        .with_links(links)
+        .with_attributes(options.attributes.into_iter().map(attribute));
+    parent.with_span(tracer.build_with_context(builder, &parent))
 }
 
 #[cfg(test)]

@@ -48,7 +48,10 @@ class _NoopSpan(AbstractContextManager["_NoopSpan"]):
         prev = get_trace_context()
         self._prev_trace_id = prev["trace_id"]
         self._prev_span_id = prev["span_id"]
-        set_trace_context(self.trace_id, self.span_id)
+        # A placeholder span must not hide a remote parent from logs or the
+        # next HTTP hop when the SDK is unavailable.
+        if not self._prev_trace_id:
+            set_trace_context(self.trace_id, self.span_id)
         return self
 
     def __exit__(self, _exc_type: object, _exc: object, _tb: object) -> None:

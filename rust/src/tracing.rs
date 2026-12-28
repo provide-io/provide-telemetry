@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use crate::context::trace_snapshot;
 use crate::tracer::Tracer;
+pub use crate::tracer::{trace_future, trace_with, SpanKind, SpanOptions};
 
 pub fn get_tracer(name: Option<&str>) -> Tracer {
     crate::tracer::get_tracer(name)

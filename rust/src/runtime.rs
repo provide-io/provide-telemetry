@@ -237,6 +237,7 @@ pub fn update_runtime_config(
 }
 
 pub fn reload_runtime_from_env() -> Result<TelemetryConfig, TelemetryError> {
+    let follow_trace = crate::config::follow_trace_from_env()?;
     let fresh = match TelemetryConfig::from_env() {
         Ok(fresh) => fresh,
         Err(err) => return Err(TelemetryError::new(err.message)),
@@ -308,6 +309,7 @@ pub fn reload_runtime_from_env() -> Result<TelemetryConfig, TelemetryError> {
     };
 
     let mut next = apply_runtime_overrides(current.clone(), overrides);
+    crate::sampling::set_logs_follow_trace(follow_trace);
     set_active_config(Some(next.clone()));
     apply_policies(&next);
     // Reconfigure the logger so env-driven level / fmt / module-level drift
@@ -352,6 +354,7 @@ fn runtime_config_or_default(config: Option<TelemetryConfig>) -> TelemetryConfig
 pub fn reconfigure_telemetry(
     config: Option<TelemetryConfig>,
 ) -> Result<TelemetryConfig, TelemetryError> {
+    let from_env = config.is_none();
     let target = match config {
         Some(config) => config,
         None => match TelemetryConfig::from_env() {
@@ -384,6 +387,9 @@ pub fn reconfigure_telemetry(
         }
     }
 
+    if from_env {
+        crate::sampling::set_logs_follow_trace(crate::config::follow_trace_from_env()?);
+    }
     set_active_config(Some(target.clone()));
     apply_policies(&target);
     Ok(target)

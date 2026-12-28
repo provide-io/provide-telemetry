@@ -315,6 +315,17 @@ def test_runtime_series_sit_between_the_sdk_and_attached_registries(monkeypatch:
     assert _families(_served()) == ["host_gauge"]
 
 
+def test_process_series_use_the_runtime_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The real process collector emits no samples on hosts without /proc.
+    def process_collector(*, registry: CollectorRegistry) -> None:
+        Gauge("process_probe", "Process collector registration", registry=registry).set(1)
+
+    monkeypatch.setattr("prometheus_client.ProcessCollector", process_collector)
+    source = registry_mod.runtime_source()
+    assert source is not None
+    assert source.registry.get_sample_value("process_probe") == 1
+
+
 def test_runtime_series_need_the_setting(monkeypatch: pytest.MonkeyPatch) -> None:
     _setup(monkeypatch, OTEL_METRICS_EXPORTER="prometheus", PROVIDE_METRICS_PROMETHEUS_RUNTIME="false")
     assert "python_" not in _served()

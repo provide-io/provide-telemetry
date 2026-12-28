@@ -37,6 +37,10 @@ dotnet add package Provide.Telemetry                  # core, BCL-only — no Op
 dotnet add package Provide.Telemetry.OpenTelemetry    # + OTLP delivery for all three signals
 ```
 
+## Request tracing
+
+[Trace an HTTP request across services](docs/guide/request-tracing.md) with ASGI and HTTPX, Express and fetch, Go's net/http, Axum and reqwest, or ASP.NET Core and HttpClient. The guide covers trust at public endpoints, HTTP duration metrics, span links and opt-in log sampling.
+
 ## Quick Start
 
 **Python:**

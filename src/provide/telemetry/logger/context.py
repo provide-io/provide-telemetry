@@ -12,6 +12,23 @@ import contextvars
 _context: contextvars.ContextVar[dict[str, object] | None] = contextvars.ContextVar("telemetry_context", default=None)
 
 
+# ASGI keeps the existing get_context() API for applications that inspect
+# propagation, but those headers should never become automatic log attributes.
+_http_request: contextvars.ContextVar[bool] = contextvars.ContextVar("http_request", default=False)
+
+
+def _without_headers(fields: dict[str, object]) -> dict[str, object]:
+    return {
+        k: v
+        for k, v in fields.items()
+        if k not in {"traceparent", "tracestate", "baggage"} and not k.startswith("baggage.")
+    }
+
+
+def _log_fields(fields: dict[str, object]) -> dict[str, object]:
+    return _without_headers(fields) if _http_request.get() else fields
+
+
 def get_context() -> dict[str, object]:
     raw = _context.get()
     return dict(raw or {})

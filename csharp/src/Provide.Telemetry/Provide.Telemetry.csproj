@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Provide.Telemetry.OpenTelemetry" />
+    <InternalsVisibleTo Include="Provide.Telemetry.AspNetCore" />
     <InternalsVisibleTo Include="Provide.Telemetry.Tests" />
     <InternalsVisibleTo Include="Provide.Telemetry.OpenTelemetry.Tests" />
     <InternalsVisibleTo Include="RuntimeProbe" />

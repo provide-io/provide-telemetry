@@ -198,6 +198,7 @@ describe('DEFAULTS — cold-module contract snapshot', () => {
       prometheusRuntime: false,
       prometheusWebConfig: '',
       samplingLogsRate: 1,
+      samplingLogsFollowTrace: false,
       samplingTracesRate: 1,
       samplingMetricsRate: 1,
       backpressureLogsMaxsize: 0,

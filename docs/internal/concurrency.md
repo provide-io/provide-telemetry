@@ -139,11 +139,9 @@ cannot be safely swapped after spans are in flight.
   entirely — metrics and logs then return `DeadlineExceeded` without exporting.
 - Per-request context flows through Go's standard `context.Context`. There
   is no ambient goroutine-local storage; every function that needs trace
-  or session state receives a `context.Context` parameter. Go ships no
-  HTTP middleware — the caller extracts inbound context with
-  `ExtractW3CContext` / `BindPropagationContext` at request start and lets
-  the `context.Context` fall out of scope at request end. Only Python has a
-  pre-built request-lifecycle wrapper; see the capability matrix.
+  or session state receives a `context.Context` parameter. `HTTPMiddleware` derives
+  that context for each request. Pass it to outbound requests through
+  `http.NewRequestWithContext` so `NewHTTPTransport` can create a child span.
 - Cardinality and consent subsystems use a two-phase prune pattern
   (snapshot candidates under the lock, release, delete survivors under
   the lock again) so they never hold the mutex across expensive

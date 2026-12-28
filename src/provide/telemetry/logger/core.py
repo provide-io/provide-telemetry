@@ -655,7 +655,9 @@ def get_logger(name: str | None = None) -> _TraceWrapper:
         # backpressure policies alone — those belong to setup_telemetry()'s
         # orchestration, and overwriting them here would clobber values set
         # directly by callers that only want logging without full setup.
-        set_sampling_policy("logs", SamplingPolicy(default_rate=cfg.sampling.logs_rate))
+        set_sampling_policy(
+            "logs", SamplingPolicy(default_rate=cfg.sampling.logs_rate, follow_trace=cfg.sampling.logs_follow_trace)
+        )
         # A getter does not own the host's root logger: this call is reached by
         # importing a module that holds a module-scope get_logger(), not by the
         # host asking for the SDK's pipeline.

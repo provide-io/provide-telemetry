@@ -130,6 +130,7 @@ public sealed class RuntimeOverrides
     public string? LogFormat { get; set; }
     public bool? Sanitize { get; set; }
     public double? SamplingLogsRate { get; set; }
+    public bool? SamplingLogsFollowTrace { get; set; }
     public double? SamplingTracesRate { get; set; }
     public double? SamplingMetricsRate { get; set; }
     public bool? StrictSchema { get; set; }

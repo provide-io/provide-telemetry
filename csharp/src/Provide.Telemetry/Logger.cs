@@ -139,6 +139,7 @@ public sealed class Logger
         {
             SamplingKey = message,
             LogLevel = level,
+            FollowTrace = cfg.Sampling.LogsFollowTrace,
             Harden = () => Pii.HardenPayload(merged, cfg.Logging.PiiMaxDepth),
             Sanitize = hardened => Materialize(
                 Pii.SanitizeHardened(hardened, cfg.Logging.Sanitize),

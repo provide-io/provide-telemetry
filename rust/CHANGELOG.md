@@ -9,6 +9,24 @@ they contained.
 
 ## [Unreleased]
 
+### Changed
+
+- Spans now join a bound incoming trace. A ParentBased OpenTelemetry sampler
+  follows the caller's sampling decision. Nested spans use their local parent.
+  Without a provider, spans retain the incoming trace ID and generate new
+  span IDs for log correlation.
+
+### Added
+
+- `inject_traceparent` writes W3C traceparent and validated tracestate headers.
+- `trace_with` and `trace_future` accept `SpanOptions` with span kind,
+  attributes, and links to other W3C traceparents.
+- Optional Axum middleware (`tower`) and a reqwest wrapper (`reqwest-client`)
+  record HTTP spans and duration histograms in seconds. Set
+  `trust_incoming_trace` to false at public boundaries.
+- `PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE` and `set_logs_follow_trace` opt logs
+  into following a known trace sampling decision. The default stays off.
+
 ## [0.12.0] — 2026-12-26
 
 ### Added

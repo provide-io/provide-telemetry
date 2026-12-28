@@ -200,7 +200,7 @@ def csharp_assembly_identity_errors() -> list[str]:
     from the core one.
     """
     problems: list[str] = []
-    for project in ("Provide.Telemetry", "Provide.Telemetry.OpenTelemetry"):
+    for project in ("Provide.Telemetry", "Provide.Telemetry.OpenTelemetry", "Provide.Telemetry.AspNetCore"):
         csproj = _REPO_ROOT / "csharp" / "src" / project / f"{project}.csproj"
         if not csproj.exists():
             continue
@@ -238,6 +238,7 @@ OPTIONAL_MODULES: dict[str, _VersionReader] = {
     # Optional for the same reason go/otel is: the OpenTelemetry integration is a
     # separate shippable artifact, and a core-only checkout legitimately lacks it.
     "csharp/otel": _csharp_otel_version,
+    "csharp/aspnetcore": lambda: _csproj_package_version("Provide.Telemetry.AspNetCore"),
 }
 
 

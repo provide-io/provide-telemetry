@@ -103,6 +103,88 @@ trace("db.query.ok", || {
 });
 ```
 
+To continue an incoming trace, keep the propagation guard alive for the
+request. The first span uses the incoming parent and subsequent nested spans
+use the local parent. A ParentBased sampler follows the remote decision.
+Without a provider, spans keep the incoming trace ID for log correlation.
+
+```rust
+use provide_telemetry::{
+    bind_propagation_context, extract_w3c_context, inject_traceparent,
+    trace_with, SpanKind, SpanOptions,
+};
+use std::collections::BTreeMap;
+
+let incoming = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+let _binding = bind_propagation_context(extract_w3c_context(
+    Some(incoming), Some("vendor=value"), None,
+));
+let options = SpanOptions {
+    kind: SpanKind::Server,
+    attributes: BTreeMap::from([("operation".into(), "checkout".into())]),
+    links: vec!["00-1234567890abcdef1234567890abcdef-1234567890abcdef-01".into()],
+};
+let mut headers = BTreeMap::new();
+trace_with("checkout", options, || inject_traceparent(&mut headers));
+```
+
+Use `trace_future(name, options, future).await` for asynchronous work. The
+context is active during each poll and restored on cancellation. Existing
+`trace` calls and default options open internal spans. Links associate other
+W3C traceparents with the span without changing its parent. Invalid links
+are ignored. Injection replaces existing W3C tracing headers regardless of
+case, removes stale tracestate, and leaves the map alone without valid IDs.
+
+`PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE=true` uses a live span's sampled bit or
+a bound traceparent's decision for logs in that trace. Without a known
+decision the configured log sampling rate still applies. Consent, level,
+backpressure, and sanitization continue to apply. This switch is read during
+setup, lazy logger initialization, `reconfigure_telemetry(None)`, and
+`reload_runtime_from_env()`. It is
+separate from `SamplingConfig` so existing struct literals remain valid.
+Call `set_logs_follow_trace(true)` after setup for a programmatic override.
+
+### HTTP request tracing
+
+The optional `tower` and `reqwest-client` features work independently, with
+or without `otel`. Apply the layer to the completed Axum router so it sees the
+matched route template.
+
+```rust
+use axum::{routing::get, Router};
+use provide_telemetry::http_server::TelemetryLayer;
+
+let app: Router = Router::new()
+    .route("/users/{id}", get(|| async { "ok" }))
+    .layer(TelemetryLayer::default());
+```
+
+The layer binds the request and session IDs to logs. It generates a missing
+request ID and uses the `session_id` baggage entry when `x-session-id` is
+absent. At a public boundary, use `TelemetryLayer { trust_incoming_trace:
+false }` to ignore incoming traceparent, tracestate, and baggage. Explicit
+request and session IDs still work. The server span ends when the response
+body completes or is dropped.
+
+```rust
+use provide_telemetry::http_client;
+
+async fn fetch(client: &reqwest::Client) -> reqwest::Result<reqwest::Response> {
+    let request = client.get("https://api.example/items").build()?;
+    http_client::send(client, request).await
+}
+```
+
+The client takes ownership of the request and returns the original response
+or transport error. Requests already carrying a traceparent and servers
+already covered by a local span skip duplicate spans and duration metrics.
+Server 5xx responses and client 4xx or 5xx responses set the error status.
+Spans exclude URL credentials, queries, fragments, headers, and bodies.
+
+The `http.server.request.duration` and `http.client.request.duration` histograms
+record seconds independently of trace sampling. Their labels omit URL paths
+and full URLs. Existing opt-in SLO metrics are unchanged.
+
 ### Metrics
 
 ```rust
@@ -273,6 +355,7 @@ All options come from environment variables:
 | `PROVIDE_TRACE_ENABLED` | `true` | Enable tracing |
 | `PROVIDE_TRACE_SAMPLE_RATE` | `1.0` | Trace sample rate `[0.0, 1.0]` |
 | `PROVIDE_METRICS_ENABLED` | `true` | Enable metrics |
+| `PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE` | `false` | Use a known trace sampling decision for logs |
 | `PROVIDE_SAMPLING_LOGS_RATE` | `1.0` | Log sampling rate `[0.0, 1.0]` |
 | `PROVIDE_BACKPRESSURE_LOGS_MAXSIZE` | `0` | Max queued log events before backpressure (`0` = unlimited) |
 | `PROVIDE_SECURITY_MAX_ATTR_VALUE_LENGTH` | `1024` | Truncate long field values at this byte count |
@@ -291,6 +374,8 @@ The full list, including the Prometheus variables, is in
 | Feature | Default | Description |
 |---------|---------|-------------|
 | `otel` | no | Real OTLP export for traces, metrics, and logs via `opentelemetry-otlp` (HTTP/protobuf). When off, the crate provides in-process fallback instrumentation (noop tracer, in-process metrics, stderr-only logs). |
+| `tower` | no | Axum 0.8 middleware via `http_server::TelemetryLayer` |
+| `reqwest-client` | no | Asynchronous reqwest 0.13 requests via `http_client::send` |
 | `otel-grpc` | no | Adds gRPC transport on top of `otel`. Requires `tonic` (heavier dep tree). |
 | `prometheus-listener` | no | The standalone Prometheus listener (`PROVIDE_METRICS_PROMETHEUS_LISTEN`), with TLS (rustls) and bcrypt basic auth from the web config. Implies `otel`. |
 

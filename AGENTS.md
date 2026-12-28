@@ -1,6 +1,6 @@
-# CLAUDE.md
+# AGENTS.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file provides guidance to coding agents when working with code in this repository.
 
 ## Commands
 
@@ -152,7 +152,8 @@ src/provide/telemetry/
 ├── classification.py    # Data classification engine
 ├── receipts.py          # Cryptographic redaction receipts
 ├── _record_marker.py    # Marks a LogRecord this SDK already hardened and sanitized
-├── propagation.py       # W3C traceparent/tracestate extraction with size guards
+├── propagation.py       # W3C traceparent/tracestate extraction and injection with size guards
+├── _http.py, httpx.py   # HTTP span and duration recording, optional sync and async HTTPX transports
 ├── resilience.py        # Retry, timeout, circuit breaker, timeout executors
 ├── resilient_exporter.py # Per-export resilience wrappers for OTel exporters
 ├── cardinality.py       # TTL-based attribute cardinality guards
@@ -185,7 +186,7 @@ src/provide/telemetry/
 │   ├── _prom_registry.py # Families from a prometheus_client registry (attached, runtime)
 │   └── _health_otlp.py  # PROVIDE_METRICS_HEALTH_OTLP: health series as observable instruments
 ├── asgi/
-│   ├── middleware.py    # TelemetryMiddleware — binds request/session context, baggage extraction
+│   ├── middleware.py    # TelemetryMiddleware — binds request/session context and traces ASGI requests
 │   └── websocket.py     # WebSocket context helpers
 └── schema/
     └── events.py        # Event name validation, required-key enforcement
@@ -234,6 +235,7 @@ All runtime config comes from environment variables, parsed via `TelemetryConfig
 - `e2e/` — cross-language E2E tests.
 - Language directories: `typescript/`, `go/`, `rust/`, `csharp/` — each self-contained with own build config.
 - Python stays at repo root (`src/`, `pyproject.toml`, `tests/`).
-- C# (`csharp/`): `Provide.Telemetry` core package + `Provide.Telemetry.OpenTelemetry` OTLP backend,
+- C# (`csharp/`): `Provide.Telemetry` core package, `Provide.Telemetry.OpenTelemetry` OTLP backend,
+  optional `Provide.Telemetry.AspNetCore` middleware,
   xUnit tests under `csharp/tests/`, Stryker mutation config in `csharp/stryker-config.json`.
   Run tests with `dotnet test` from `csharp/`.

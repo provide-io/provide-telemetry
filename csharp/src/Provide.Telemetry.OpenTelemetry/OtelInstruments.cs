@@ -19,7 +19,9 @@ internal sealed class OtelTracer : ITracer
         _ = name;
     }
 
-    public ISpan StartSpan(string name)
+    public ISpan StartSpan(string name) => StartSpan(name, new SpanOptions());
+
+    public ISpan StartSpan(string name, SpanOptions options)
     {
         // Probabilistic sampling is delegated to the SDK's ParentBased /
         // TraceIdRatioBased sampler so a span is not sampled twice; consent and
@@ -29,7 +31,18 @@ internal sealed class OtelTracer : ITracer
 
         try
         {
-            var activity = _source.StartActivity(name, ActivityKind.Internal);
+            var kind = options.Kind switch
+            {
+                SpanKind.Server => ActivityKind.Server,
+                SpanKind.Client => ActivityKind.Client,
+                _ => ActivityKind.Internal,
+            };
+            var links = options.Links.Count == 0 ? null : options.Links
+                .Select(header => Propagation.ParseRemote(header))
+                .Where(context => context != default)
+                .Select(context => new ActivityLink(context))
+                .ToArray();
+            var activity = _source.StartActivity(name, kind, Propagation.RemoteParent(), options.Attributes, links);
             if (activity is null)
             {
                 admission.Release();
@@ -47,7 +60,7 @@ internal sealed class OtelTracer : ITracer
     }
 }
 
-internal sealed class OtelSpan : ISpan
+internal sealed class OtelSpan : ISpan, IHttpSpan
 {
     private readonly Activity _activity;
     private readonly SignalAdmission _admission;
@@ -65,6 +78,9 @@ internal sealed class OtelSpan : ISpan
     public string SpanId => _activity.SpanId.ToString();
     public void SetAttribute(string key, object? value) => _activity.SetTag(key, value);
     public void RecordException(Exception ex) => _activity.AddException(ex);
+    public void Rename(string name) => _activity.DisplayName = name;
+    public void RecordExceptionType(string type) =>
+        _activity.AddEvent(new ActivityEvent("exception", tags: new ActivityTagsCollection { ["exception.type"] = type }));
 
     public void SetStatus(string status, string? description = null) =>
         _activity.SetStatus(

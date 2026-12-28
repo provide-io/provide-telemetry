@@ -29,10 +29,11 @@ is safe on the no-op span returned when tracing is disabled.
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Generator
+from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from typing import Any
 
+from provide.telemetry import _otel
 from provide.telemetry.tracing.decorators import _open_span
 
 
@@ -48,6 +49,53 @@ def span(name: str, /, **attrs: Any) -> Generator[Any]:
         for key, value in attrs.items():
             if value is not None:
                 _set_span_attr(sp, key, value)
+        yield sp
+
+
+@contextmanager
+def _kind_span(name: str, kind: str, attrs: dict[str, Any], **options: object) -> Generator[Any]:
+    api = _otel.load_otel_trace_api()
+    if api is not None:
+        options["kind"] = getattr(api.SpanKind, kind)
+    with _open_span(name, None, **options) as sp:
+        set_attrs(sp, **attrs)
+        yield sp
+
+
+@contextmanager
+def server_span(name: str, /, **attrs: Any) -> Generator[Any]:
+    """Trace an inbound operation. The keyword arguments remain attributes."""
+    with _kind_span(name, "SERVER", attrs) as sp:
+        yield sp
+
+
+@contextmanager
+def client_span(name: str, /, **attrs: Any) -> Generator[Any]:
+    """Trace an outbound operation."""
+    with _kind_span(name, "CLIENT", attrs) as sp:
+        yield sp
+
+
+@contextmanager
+def linked_span(name: str, traceparents: Iterable[str], /, **attrs: Any) -> Generator[Any]:
+    """Start an internal span linked to valid W3C traceparents, keeping its normal parent."""
+    from provide.telemetry.propagation import _parse_traceparent
+
+    api = _otel.load_otel_trace_api()
+    links = []
+    if api is not None:
+        for parent in traceparents:
+            trace_id, span_id = _parse_traceparent(parent)
+            if trace_id and span_id:
+                ctx = api.SpanContext(
+                    trace_id=int(trace_id, 16),
+                    span_id=int(span_id, 16),
+                    is_remote=True,
+                    trace_flags=api.TraceFlags(int(parent.split("-")[3], 16)),
+                )
+                links.append(api.Link(ctx))
+    with _open_span(name, links=links) as sp:
+        set_attrs(sp, **attrs)
         yield sp
 
 

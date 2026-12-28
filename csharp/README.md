@@ -8,6 +8,7 @@ Idiomatic C# implementation of provide-telemetry at API parity with Python, Type
 | --- | --- | --- |
 | `Provide.Telemetry` | BCL only | The whole facade: logging, tracing, metrics, governance, health. Signals render locally. |
 | `Provide.Telemetry.OpenTelemetry` | `Provide.Telemetry` + OpenTelemetry + `Microsoft.Extensions.*` + YamlDotNet + BCrypt.Net-Next + prometheus-net | OTLP delivery for all three signals, and the Prometheus pull handler and listener. |
+| `Provide.Telemetry.AspNetCore` | `Provide.Telemetry` + the `Microsoft.AspNetCore.App` shared framework | Optional request middleware for ASP.NET Core. |
 
 The core package has no exporter dependency, so an application that does not want
 OpenTelemetry on its dependency graph installs it alone and every call still works.
@@ -50,6 +51,82 @@ ProvideTelemetry.ShutdownTelemetry();
 
 Configuration is env-driven (`PROVIDE_*` / `OTEL_*`), matching the polyglot contract;
 see [`docs/guide/configuration.md`](../docs/guide/configuration.md).
+
+### Trace an HTTP request
+
+Install `Provide.Telemetry.AspNetCore` on the server. Put the middleware after
+routing so it can name spans from templates such as `GET /orders/{id}` as soon
+as they start. Unmatched requests use the method alone.
+
+```csharp
+using Provide.Telemetry;
+using Provide.Telemetry.AspNetCore;
+
+app.UseRouting();
+app.UseProvideTelemetry();
+app.MapGet("/orders/{id}", (string id) =>
+{
+    ProvideTelemetry.GetLogger("orders").Info("order.read.start");
+    return Results.Ok();
+});
+```
+
+The middleware continues a valid incoming W3C trace by default. At a public
+boundary, use `app.UseProvideTelemetry(new TelemetryOptions { TrustIncomingTrace = false })`
+to ignore `traceparent`, `tracestate` and baggage. Logs get `request_id` from
+`x-request-id` or a new ID. The optional `session_id` comes from `x-session-id`
+or, for trusted requests, the `session_id` baggage entry.
+
+For outgoing calls, use the core package's `TelemetryHttpHandler` with a
+long-lived `HttpClient`. Its parameterless constructor also works with
+`IHttpClientFactory` and `AddHttpMessageHandler<TelemetryHttpHandler>()`.
+
+```csharp
+var client = new HttpClient(new TelemetryHttpHandler(new HttpClientHandler()));
+using var response = await client.GetAsync("https://inventory.example/items/42");
+```
+
+The handler forwards the current trace and leaves requests that already
+carry a `traceparent` unchanged. Both integrations defer to existing .NET
+HTTP activity listeners to avoid duplicate spans and measurements. A hosting
+activity that started before middleware runs keeps its original parent.
+Configure that instrumentation's trust policy separately at public boundaries.
+
+`http.server.request.duration` and `http.client.request.duration` are histograms
+in seconds with independent metric admission and cardinality limits. Paths
+appear only on spans. The integrations omit URL credentials, queries,
+fragments, headers, bodies and exception messages from span attributes and
+metric labels. Server 5xx and client 4xx or 5xx responses mark errors.
+Exceptions carry their type and propagate to the caller.
+
+### Manual spans, links and sampling
+
+Use `ProvideTelemetry.BindPropagationContext(ProvideTelemetry.ExtractW3CContext(headers))`
+to join a trace outside middleware. Call `ProvideTelemetry.InjectTraceparent(outgoing)`
+with a writable header dictionary and clear the binding with
+`ProvideTelemetry.ClearContext()` when the operation ends.
+
+```csharp
+var options = new SpanOptions
+{
+    Kind = SpanKind.Internal,
+    Links = ["00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"],
+};
+await Tracing.TraceAsync("orders.merge", options, async span =>
+{
+    span.SetAttribute("orders.count", 2);
+    await MergeOrdersAsync();
+});
+```
+
+`Tracing.Trace` supports synchronous callbacks. The default kind is
+`Internal`, with `Server` and `Client` also available. Valid links associate
+other spans without changing the parent. Malformed links are ignored.
+
+Set `PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE=true` to use the live trace's sampling
+decision or the matching bound traceparent's sampled flag for logs. Without
+a decision, or with the default value of `false`, ordinary log sampling applies.
+Log level, consent, backpressure and sanitization still apply in either mode.
 
 ### Metrics
 

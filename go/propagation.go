@@ -56,19 +56,30 @@ func ExtractW3CContext(headers http.Header) PropagationContext {
 // If pc.Baggage is non-empty, the raw baggage string is added as "baggage" and
 // each parsed key-value pair is added as "baggage.<key>" in the context fields.
 func BindPropagationContext(ctx context.Context, pc PropagationContext) context.Context {
-	ctx = context.WithValue(ctx, _propagationKey, pc)
-	// Bridge propagated trace/span IDs into the trace context so logs
-	// emitted before a child span is created still carry upstream IDs.
-	// Matches Python (propagation.py:147) and Rust (propagation.rs:147).
-	if pc.TraceID != "" || pc.SpanID != "" {
-		ctx = SetTraceContext(ctx, pc.TraceID, pc.SpanID)
-	}
+	ctx = _bindPropagation(ctx, pc)
 	if pc.Baggage != "" {
 		fields := map[string]any{"baggage": pc.Baggage}
 		for k, v := range ParseBaggage(pc.Baggage) {
 			fields["baggage."+k] = v
 		}
 		ctx = BindContext(ctx, fields)
+	}
+	return ctx
+}
+
+// _bindPropagation also handles a caller supplying the wire header directly.
+// IDs and sampling metadata must describe the same remote parent.
+func _bindPropagation(ctx context.Context, pc PropagationContext) context.Context {
+	pc.Tracestate = _guardTracestateSize(pc.Tracestate)
+	if pc.Traceparent != "" {
+		pc.TraceID, pc.SpanID = _parseTraceparent(_guardSize(pc.Traceparent, _maxTraceparentBytes))
+		if pc.TraceID == "" {
+			pc.Traceparent = ""
+		}
+	}
+	ctx = context.WithValue(ctx, _propagationKey, pc)
+	if pc.TraceID != "" || pc.SpanID != "" {
+		ctx = SetTraceContext(ctx, pc.TraceID, pc.SpanID)
 	}
 	return ctx
 }
@@ -177,8 +188,7 @@ func _parseTraceparent(tp string) (traceID, spanID string) {
 	if len(parts) != 4 {
 		return "", ""
 	}
-	version := parts[0]
-	if len(version) != 2 || strings.ToLower(version) == "ff" {
+	if !_validVersionAndFlags(strings.ToLower(parts[0]), parts[3]) {
 		return "", ""
 	}
 	tid := strings.ToLower(parts[1])
@@ -190,6 +200,10 @@ func _parseTraceparent(tp string) (traceID, spanID string) {
 		return "", ""
 	}
 	return tid, sid
+}
+
+func _validVersionAndFlags(version, flags string) bool {
+	return len(version) == 2 && _isHex(version) && version != "ff" && len(flags) == 2 && _isHex(flags)
 }
 
 // _isValidTraceID returns true if s is exactly 32 hex chars and not all zeros.

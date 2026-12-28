@@ -2,6 +2,8 @@ name: 🐹 CI — Go
 
 on:
   push:
+    # Release tags are handled by release.yml.
+    branches: ["**"]
     paths:
       - "go/**"
       - "ci/**"

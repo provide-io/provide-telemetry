@@ -32,6 +32,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./express": {
+      "types": "./dist/express.d.ts",
+      "import": "./dist/express.js"
+    },
     "./otel": {
       "types": "./dist/otel.d.ts",
       "browser": "./dist/otel-noop.js",

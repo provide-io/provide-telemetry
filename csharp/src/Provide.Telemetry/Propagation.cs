@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-Comment: Part of provide-telemetry.
 
-
+using System.Diagnostics;
 using System.Text.RegularExpressions;
 
 namespace Provide.Telemetry;
@@ -15,7 +15,7 @@ public static class Propagation
     private const int MaxTracestatePairs = 32;
 
     private static readonly Regex TraceparentRe = new(
-        @"^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$",
+        @"^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})\z",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     private static readonly Regex BaggageTokenRe = new(
@@ -30,7 +30,7 @@ public static class Propagation
     // followed by up to 255 of the spec's key characters (multi-tenant "@"
     // included), "=", a value of printable ASCII minus comma and equals, OWS.
     private static readonly Regex TracestateMemberRe = new(
-        @"^[ \t]*[a-z0-9][a-z0-9_\-*/@]{0,255}=[\x20-\x2b\x2d-\x3c\x3e-\x7e]*[ \t]*$",
+        @"^[ \t]*[a-z0-9][a-z0-9_\-*/@]{0,255}=[\x20-\x2b\x2d-\x3c\x3e-\x7e]*[ \t]*\z",
         RegexOptions.Compiled);
 
     public static PropagationContext ExtractW3CContext(IEnumerable<KeyValuePair<string, string>> headers)
@@ -49,7 +49,7 @@ public static class Propagation
         headers.TryGetValue("tracestate", out var tsRaw);
         headers.TryGetValue("baggage", out var bgRaw);
         // Also accept Traceparent casing via case-insensitive dict
-        if (tpRaw is null)
+        if (tpRaw is null || tsRaw is null || bgRaw is null)
         {
             foreach (var kv in headers)
             {
@@ -77,13 +77,23 @@ public static class Propagation
         };
     }
 
-    public static void BindPropagationContext(PropagationContext pc)
+    internal static void BindTrace(PropagationContext pc)
     {
-        Context.SetPropagation(pc);
-        if (!string.IsNullOrEmpty(pc.TraceID) || !string.IsNullOrEmpty(pc.SpanID))
+        var parent = ParseRemote(pc.Traceparent, pc.Tracestate);
+        Context.SetPropagation(pc, parent);
+        if (parent != default)
+        {
+            Context.SetTraceContext(parent.TraceId.ToHexString(), parent.SpanId.ToHexString());
+        }
+        else if (!string.IsNullOrEmpty(pc.TraceID) || !string.IsNullOrEmpty(pc.SpanID))
         {
             Context.SetTraceContext(pc.TraceID, pc.SpanID);
         }
+    }
+
+    public static void BindPropagationContext(PropagationContext pc)
+    {
+        BindTrace(pc);
         if (!string.IsNullOrEmpty(pc.Baggage))
         {
             var fields = new Dictionary<string, object?> { ["baggage"] = pc.Baggage };
@@ -94,6 +104,25 @@ public static class Propagation
             Context.BindContext(fields);
         }
     }
+
+    internal static ActivityContext ParseRemote(string traceparent, string tracestate = "")
+    {
+        var (traceId, spanId) = ParseTraceparent(traceparent);
+        if (traceId.Length == 0) return default;
+        return new ActivityContext(ActivityTraceId.CreateFromString(traceId), ActivitySpanId.CreateFromString(spanId),
+            (ActivityTraceFlags)Convert.ToByte(traceparent[^2..], 16), GuardTracestate(tracestate), isRemote: true);
+    }
+
+    // A nested span must let ActivitySource parent it to the local Activity.
+    internal static ActivityContext RemoteParent()
+    {
+        var remote = Context.BoundParent;
+        return remote != default && Context.GetTraceContext() == (remote.TraceId.ToHexString(), remote.SpanId.ToHexString())
+            ? remote : default;
+    }
+
+    internal static bool ValidId(string id, int width) =>
+        id.Length == width && id.All(char.IsAsciiHexDigitLower) && id.Any(c => c != '0');
 
     public static Dictionary<string, string> ParseBaggage(string raw)
     {
@@ -113,9 +142,40 @@ public static class Propagation
 
     public static void InjectTraceparent(IDictionary<string, string> headers)
     {
+        var (traceId, spanId, parent) = CurrentTrace();
+        if (!ValidId(traceId, 32) || !ValidId(spanId, 16)) return;
+
+        // An ordinal mapping may contain both Traceparent and traceparent.
+        // The old tracestate always belongs to the header we are replacing.
+        foreach (var key in headers.Keys.Where(k =>
+            k.Equals("traceparent", StringComparison.OrdinalIgnoreCase) ||
+            k.Equals("tracestate", StringComparison.OrdinalIgnoreCase)).ToArray())
+        {
+            headers.Remove(key);
+        }
+        var flags = parent == default ? ActivityTraceFlags.Recorded : parent.TraceFlags;
+        headers["traceparent"] = $"00-{traceId}-{spanId}-{(byte)flags:x2}";
+        var state = GuardTracestate(parent.TraceState ?? "");
+        if (state.Length != 0) headers["tracestate"] = state;
+    }
+
+    private static (string TraceId, string SpanId, ActivityContext Parent) CurrentTrace()
+    {
+        if (Activity.Current is { IdFormat: ActivityIdFormat.W3C } live)
+        {
+            return (live.TraceId.ToHexString(), live.SpanId.ToHexString(), live.Context);
+        }
         var (traceId, spanId) = Context.GetTraceContext();
-        if (string.IsNullOrEmpty(traceId) || string.IsNullOrEmpty(spanId)) return;
-        headers["traceparent"] = $"00-{traceId}-{spanId}-01";
+        var bound = Context.BoundParent;
+        return (traceId, spanId, traceId == bound.TraceId.ToHexString() ? bound : default);
+    }
+
+    internal static bool? Sampled()
+    {
+        var (traceId, spanId, parent) = CurrentTrace();
+        // Locally generated IDs alone carry no sampling decision.
+        if (parent == default || !ValidId(traceId, 32) || !ValidId(spanId, 16)) return null;
+        return (parent.TraceFlags & ActivityTraceFlags.Recorded) != 0;
     }
 
     private static string GuardSize(string s, int maxBytes)

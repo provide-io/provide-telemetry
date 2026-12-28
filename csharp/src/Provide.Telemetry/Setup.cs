@@ -199,6 +199,7 @@ public static class Setup
             if (overrides.LogFormat is not null) cfg.Logging.Format = overrides.LogFormat;
             if (overrides.Sanitize is not null) cfg.Logging.Sanitize = overrides.Sanitize.Value;
             if (overrides.SamplingLogsRate is not null) cfg.Sampling.LogsRate = overrides.SamplingLogsRate.Value;
+            if (overrides.SamplingLogsFollowTrace is bool follow) cfg.Sampling.LogsFollowTrace = follow;
             if (overrides.SamplingTracesRate is not null) cfg.Sampling.TracesRate = overrides.SamplingTracesRate.Value;
             if (overrides.SamplingMetricsRate is not null) cfg.Sampling.MetricsRate = overrides.SamplingMetricsRate.Value;
             if (overrides.StrictSchema is not null) cfg.StrictSchema = overrides.StrictSchema.Value;

@@ -16,6 +16,12 @@ mod errors;
 pub mod fingerprint;
 mod harden;
 pub mod health;
+#[cfg(feature = "reqwest-client")]
+pub mod http_client;
+#[cfg(feature = "tower")]
+pub mod http_server;
+#[cfg(any(feature = "tower", feature = "reqwest-client"))]
+mod http_trace;
 mod jcs;
 pub mod logger;
 pub mod metrics;
@@ -98,7 +104,8 @@ pub use prometheus::{
 };
 pub use prometheus::{metrics_handler, render_prometheus, MetricsResponse};
 pub use propagation::{
-    bind_propagation_context, extract_w3c_context, parse_baggage, PropagationContext,
+    bind_propagation_context, extract_w3c_context, inject_traceparent, parse_baggage,
+    PropagationContext,
 };
 pub use receipts::{
     canonical_json, canonical_number, emit_receipt, enable_receipts,
@@ -118,7 +125,8 @@ pub use runtime::{
     TelemetryRuntime,
 };
 pub use sampling::{
-    get_sampling_policy, set_sampling_policy, should_sample, SamplingPolicy, Signal,
+    get_sampling_policy, set_logs_follow_trace, set_sampling_policy, should_sample, SamplingPolicy,
+    Signal,
 };
 pub use schema::{
     event, event_name, get_strict_schema, set_strict_schema, validate_required_keys, Event,
@@ -129,5 +137,9 @@ pub use slo::{
     record_use_metrics, reset_slo_for_tests, slo_initialized_for_tests,
 };
 pub use tracer::{
-    get_trace_context, get_tracer, set_trace_context, trace, tracer, NoopSpan, Tracer,
+    get_trace_context, get_tracer, set_trace_context, trace, trace_future, trace_with, tracer,
+    NoopSpan, SpanKind, SpanOptions, Tracer,
 };
+
+#[cfg(test)]
+mod request_tests;

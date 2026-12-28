@@ -11,13 +11,17 @@
 import {
   type Tracer,
   type Span,
+  type Attributes,
+  type SpanOptions as OtelSpanOptions,
+  SpanKind,
+  INVALID_SPAN_CONTEXT,
   SpanStatusCode,
   trace,
   context as otelContext,
 } from '@opentelemetry/api';
 import { createScopedStorage } from './async-storage.js';
 import { _emittedField, _incrementHealth } from './health.js';
-import { getActiveOtelContext } from './propagation.js';
+import { getActiveOtelContext, remoteContext } from './propagation.js';
 import { randomHex } from './hash.js';
 import { shouldAllow } from './consent.js';
 import { shouldSample } from './sampling.js';
@@ -85,8 +89,8 @@ export function setTraceContext(traceId: string | undefined, spanId: string | un
  */
 export function getTraceContext(): { trace_id?: string; span_id?: string } {
   const store = _scopedIds();
-  const traceId = store?.traceId ?? _manualTraceId;
-  const spanId = store?.spanId ?? _manualSpanId;
+  const traceId = store ? store.traceId : _manualTraceId;
+  const spanId = store ? store.spanId : _manualSpanId;
   // Stryker disable next-line ConditionalExpression,LogicalOperator: setTraceContext always sets both; partial state not reachable via public API
   if (traceId !== undefined || spanId !== undefined) {
     return {
@@ -153,10 +157,7 @@ function _isNoopSpan(span: Span): boolean {
  * see each other's IDs: each await chain carries its own store.  Outside Node
  * we fall back to the save/restore pattern on module globals.
  */
-function _withSyntheticIds<T>(fn: () => T): T {
-  // Stryker disable next-line StringLiteral: random IDs are non-deterministic — exact value not observable in mutations
-  const traceId = randomHex(16);
-  const spanId = randomHex(8);
+function _withIds<T>(traceId: string, spanId: string, fn: () => T): T {
   const als = _storage.get();
   /* v8 ignore start */
   // Stryker disable next-line ConditionalExpression: `if (true)` mutant equivalent in Node.js — ALS is never null in tests
@@ -169,7 +170,14 @@ function _withSyntheticIds<T>(fn: () => T): T {
   const prevSpanId = _manualSpanId;
   _manualTraceId = traceId;
   _manualSpanId = spanId;
-  const result = fn();
+  let result;
+  try {
+    result = fn();
+  } catch (err) {
+    _manualTraceId = prevTraceId;
+    _manualSpanId = prevSpanId;
+    throw err;
+  }
   // Stryker disable next-line ConditionalExpression, BlockStatement: reachable
   // only in the browser/Deno fallback where _als is null, which Node-based
   // tests cannot enter without a source-level seam into the ALS (Stryker reports
@@ -231,56 +239,76 @@ function _spanHandler<T>(fn: () => T, span: Span): T {
  * Mirrors Python @trace decorator behaviour: records exceptions, sets ERROR status.
  */
 export function withTrace<T>(name: string, fn: () => T): T {
-  if (!getConfig().tracingEnabled) return fn();
+  return runSpan(name, undefined, fn);
+}
+
+export interface SpanOptions {
+  kind?: 'internal' | 'server' | 'client';
+  attributes?: Attributes;
+  /** W3C traceparents of related operations. */
+  links?: readonly string[];
+}
+
+export function withSpan<T>(name: string, options: SpanOptions, fn: (span: Span) => T): T {
+  return runSpan(
+    name,
+    {
+      kind:
+        options.kind === 'server'
+          ? SpanKind.SERVER
+          : options.kind === 'client'
+            ? SpanKind.CLIENT
+            : SpanKind.INTERNAL,
+      attributes: options.attributes,
+      links: options.links?.flatMap((parent) => {
+        const context = remoteContext(parent);
+        return context ? [{ context }] : [];
+      }),
+    },
+    fn,
+  );
+}
+
+function runSpan<T>(name: string, options: OtelSpanOptions | undefined, fn: (span: Span) => T): T {
+  if (!getConfig().tracingEnabled) return fn(trace.wrapSpanContext(INVALID_SPAN_CONTEXT));
   // Stryker disable next-line StringLiteral: 'traces' vs '' is equivalent — shouldAllow treats any non-'logs'/non-'context' signal identically across all consent levels
-  if (!shouldAllow('traces')) return fn();
+  if (!shouldAllow('traces')) return fn(trace.wrapSpanContext(INVALID_SPAN_CONTEXT));
   // Live OTel tracer provider: its sampler is the sampling authority — ours
   // when registerOtelProviders() installed it, the host application's when its
   // own SDK owns the global — so skip facade shouldSample to avoid stacking
   // facadeRate x sdkRate. Probed against the global tracer provider rather than
   // an "we installed it" flag so a foreign provider counts too.
-  if (!_isLiveTracerProviderInstalled() && !shouldSample('traces', name)) return fn();
+  if (!_isLiveTracerProviderInstalled() && !shouldSample('traces', name))
+    return fn(trace.wrapSpanContext(INVALID_SPAN_CONTEXT));
   // Stryker disable next-line StringLiteral: 'traces' vs '' — both return a ticket when all queues are unbounded (default); differentiating requires a bounded-only-traces test that checks tracesEmitted
   const ticket = tryAcquire('traces');
-  if (!ticket) return fn();
+  if (!ticket) return fn(trace.wrapSpanContext(INVALID_SPAN_CONTEXT));
 
   const tracer = trace.getTracer(TRACER_NAME);
-
-  // If an OTel context was extracted from propagation headers, use it as parent.
-  // Narrow the try/catch to getActiveOtelContext() only so that errors inside
-  // otelContext.with() propagate naturally instead of being swallowed and causing
-  // a second span attempt in the fallback path without holding a backpressure slot.
-  let activeCtx: ReturnType<typeof getActiveOtelContext> | undefined;
+  const handler = (span: Span): T => {
+    const ctx = span.spanContext();
+    // A no-op tracer may return its remote parent unchanged. Use a fresh
+    // local ID for that case too, keeping the caller's sampling decision.
+    const synthetic = _isNoopSpan(span) || ctx.isRemote;
+    const traceId = synthetic ? (getTraceContext().trace_id ?? randomHex(16)) : ctx.traceId;
+    const spanId = synthetic ? randomHex(8) : ctx.spanId;
+    return _withIds(traceId, spanId, () => _spanHandler(() => fn(span), span));
+  };
+  let pending = false;
   try {
-    activeCtx = getActiveOtelContext();
-  } catch {
-    // getActiveOtelContext() threw — graceful degradation, fall through to default behaviour.
-  }
-
-  if (activeCtx) {
-    try {
-      return otelContext.with(activeCtx as ReturnType<typeof otelContext.active>, () =>
-        tracer.startActiveSpan(name, (span: Span) => {
-          // Stryker disable next-line ConditionalExpression: noop detection is not observable without SDK — branch outcome equivalent under mutation
-          /* v8 ignore start: noop-span false branch + real-span return are unreachable without a registered OTel provider */
-          if (_isNoopSpan(span)) return _withSyntheticIds(() => _spanHandler(fn, span));
-          return _spanHandler(fn, span);
-          /* v8 ignore stop */
-        }),
-      );
-    } finally {
-      release(ticket);
+    const parent = trace.getActiveSpan() ? undefined : getActiveOtelContext();
+    const result = parent
+      ? otelContext.with(parent, () => tracer.startActiveSpan(name, options ?? {}, parent, handler))
+      : options
+        ? tracer.startActiveSpan(name, options, handler)
+        : tracer.startActiveSpan(name, handler);
+    if (result instanceof Promise) {
+      pending = true;
+      return result.finally(() => release(ticket)) as T;
     }
-  }
-
-  try {
-    return tracer.startActiveSpan(name, (span: Span) => {
-      // Stryker disable next-line ConditionalExpression: noop detection is not observable without SDK — branch outcome equivalent under mutation
-      if (_isNoopSpan(span)) return _withSyntheticIds(() => _spanHandler(fn, span));
-      return _spanHandler(fn, span);
-    });
+    return result;
   } finally {
-    release(ticket);
+    if (!pending) release(ticket);
   }
 }
 
@@ -310,4 +338,11 @@ export function traceDecorator(name?: string) {
     };
     return descriptor;
   };
+}
+
+/** Node HTTP requests need an empty scope even before a span is admitted. */
+export function runTraceScope<T>(fn: () => T): T {
+  // This helper is used exclusively by the Node-only Express adapter.
+  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+  return _storage.get()!.run({}, fn);
 }

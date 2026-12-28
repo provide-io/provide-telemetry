@@ -1,12 +1,33 @@
 # C# Changelog
 
-Releases of the NuGet packages `Provide.Telemetry` and
-`Provide.Telemetry.OpenTelemetry`. The root `CHANGELOG.md` covers all five
-languages; this file covers only what shipped to NuGet.
+Releases of the NuGet packages `Provide.Telemetry`, `Provide.Telemetry.OpenTelemetry`
+and `Provide.Telemetry.AspNetCore`. The root `CHANGELOG.md` covers all five languages.
 
 ---
 
 ## [Unreleased]
+
+### Added
+
+- The optional `Provide.Telemetry.AspNetCore` package provides
+  `app.UseProvideTelemetry()` for request spans, route templates and request
+  and session IDs. Set `TelemetryOptions.TrustIncomingTrace` to `false` at
+  public boundaries to ignore incoming W3C headers and baggage.
+- `TelemetryHttpHandler` in the core package traces outgoing `HttpClient` calls.
+  The integrations record `http.server.request.duration` and
+  `http.client.request.duration` in seconds. Existing SLO metrics are unchanged.
+- `Tracing.Trace` and `Tracing.TraceAsync` accept `SpanOptions` with kind,
+  attributes and W3C traceparent links. Existing calls still use internal spans.
+- `PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE` opts logs into the current trace's sampling
+  decision. It defaults to `false`.
+
+### Changed
+
+- Spans now join a bound incoming trace. OpenTelemetry's parent-based sampler
+  follows the caller's sampling decision. Without an exporter, nested spans
+  retain the trace ID and generate their own span IDs.
+- `InjectTraceparent` preserves trace flags and valid tracestate, replaces
+  header names case-insensitively and removes stale tracestate.
 
 ## [0.12.0] — 2026-12-26
 

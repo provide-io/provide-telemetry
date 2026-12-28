@@ -10,6 +10,24 @@ NuGet `Provide.Telemetry` — share a version number.
 
 ## [Unreleased]
 
+### Added
+
+- [HTTP request tracing](docs/guide/request-tracing.md) for ASGI and HTTPX,
+  Express and fetch, net/http, Axum and reqwest, and ASP.NET Core and HttpClient.
+  The server and client duration histograms use seconds. Existing SLO series
+  retain their names and units.
+- All five SDKs support server and client span kinds, outbound W3C injection,
+  span links and opt-in `PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE`. Python adds
+  `server_span`, `client_span`, `linked_span` and the optional `httpx` extra.
+
+### Changed
+
+- Go, Rust and C# spans now join bound remote parents and honor their sampling
+  decisions. Python's existing ASGI middleware now starts HTTP server spans.
+  See [To 0.13](docs/guide/upgrading.md#to-013) for trust and dashboard settings.
+- Python fallback injection preserves an unsampled parent. TypeScript can
+  continue a remote trace in the published ESM build.
+
 ## [0.12.0] — 2026-12-26
 
 ### Breaking

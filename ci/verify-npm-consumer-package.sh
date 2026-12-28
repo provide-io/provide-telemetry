@@ -36,6 +36,8 @@ cat >probe.mjs <<'EOF'
 // Each entry point must load and expose the surface a consumer imports it for.
 const checks = [
   ['@provide-io/telemetry', 'getLogger'],
+  ['@provide-io/telemetry', 'createTracedFetch'],
+  ['@provide-io/telemetry/express', 'telemetryMiddleware'],
   ['@provide-io/telemetry/otel', null],
   ['@provide-io/telemetry/prometheus', 'metricsHandler'],
   ['@provide-io/telemetry/react', null],

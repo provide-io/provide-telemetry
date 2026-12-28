@@ -26,8 +26,11 @@ from provide.telemetry.logger.context import bind_session_context, clear_session
 from provide.telemetry.schema.events import Event, EventSchemaError, event, event_name
 from provide.telemetry.setup import flush_telemetry, setup_telemetry, shutdown_telemetry
 from provide.telemetry.tracing import (
+    client_span,
     get_trace_context,
+    linked_span,
     record_exception,
+    server_span,
     set_attrs,
     set_trace_context,
     span,
@@ -180,6 +183,7 @@ __all__ = [
     "clear_log_output",
     "clear_session_context",
     "clear_websocket_context",
+    "client_span",
     "counter",
     "detach_prometheus_registry",
     "enable_receipts",
@@ -212,6 +216,7 @@ __all__ = [
     "histogram",
     "inject_traceparent",
     "level_order",
+    "linked_span",
     "log_output_installed",
     "logger",
     "metrics_handler",
@@ -240,6 +245,7 @@ __all__ = [
     "replace_pii_rules",
     "runtime_state",
     "runtime_status",
+    "server_span",
     "set_attrs",
     "set_classification_policy",
     "set_consent_level",

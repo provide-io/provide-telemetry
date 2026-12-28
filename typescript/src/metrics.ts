@@ -58,6 +58,8 @@ export interface HistogramOptions extends MetricOptions {
    * with a warning, leaving the default buckets.
    */
   boundaries?: readonly number[];
+  /** Omit per-request IDs from low-cardinality duration metrics. */
+  includeTraceIds?: boolean;
 }
 
 /**
@@ -172,7 +174,11 @@ export class HistogramInstrument {
   private _count = 0;
   private _total = 0;
 
-  constructor(name: string, inner: Histogram) {
+  constructor(
+    name: string,
+    inner: Histogram,
+    private readonly includeTraceIds = true,
+  ) {
     this.name = name;
     this._inner = inner;
   }
@@ -196,7 +202,7 @@ export class HistogramInstrument {
     if (!ticket) return;
     try {
       _incrementHealth(_emittedField('metrics'));
-      const ids = getActiveTraceIds();
+      const ids = this.includeTraceIds ? getActiveTraceIds() : {};
       const enriched =
         ids.trace_id && ids.span_id
           ? { ...attributes, trace_id: ids.trace_id, span_id: ids.span_id }
@@ -245,14 +251,14 @@ function usableBoundaries(name: string, boundaries: readonly number[]): boolean 
  * Mirrors Python: histogram(name, description, unit, boundaries)
  */
 export function histogram(name: string, options?: HistogramOptions): HistogramInstrument {
-  const { boundaries = [], ...otelOptions } = options ?? {};
+  const { boundaries = [], includeTraceIds, ...otelOptions } = options ?? {};
   const inner = metrics.getMeter(METER_NAME).createHistogram(name, {
     ...otelOptions,
     ...(usableBoundaries(name, boundaries) && {
       advice: { explicitBucketBoundaries: [...boundaries] },
     }),
   });
-  return new HistogramInstrument(name, inner);
+  return new HistogramInstrument(name, inner, includeTraceIds);
 }
 
 /**

@@ -106,6 +106,7 @@ describe('withTrace — OTel propagation context wiring', () => {
 
   afterEach(() => {
     _resetPropagationForTests();
+    _resetTraceContext();
   });
 
   it('uses propagated OTel context as parent when available', () => {

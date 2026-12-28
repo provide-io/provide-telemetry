@@ -268,6 +268,7 @@ export function configFromEnv(): TelemetryConfig {
     ...prometheusFromEnv(),
 
     // Per-signal sampling
+    samplingLogsFollowTrace: envBool('PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE', false),
     samplingLogsRate: envFloatInRange(
       'PROVIDE_SAMPLING_LOGS_RATE',
       DEFAULTS.samplingLogsRate,

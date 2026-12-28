@@ -205,9 +205,79 @@ configured, the exporter is a separate sink and keeps shipping records — set
 err := telemetry.Trace(ctx, "db.query.ok", func(spanCtx context.Context) error {
     traceID, spanID := telemetry.GetTraceContext(spanCtx)
     _ = traceID
+    _ = spanID
     return doQuery(spanCtx)
 })
 ```
+
+`Trace` starts an internal span. Use `TraceWithOptions` to set the kind,
+attach attributes at creation or link related work. `Links` accepts W3C
+`traceparent` strings. The OpenTelemetry backend skips malformed links
+and uses the context to choose the parent.
+
+```go
+opts := telemetry.SpanOptions{
+    Kind:       telemetry.SpanKindClient,
+    Attributes: map[string]any{"operation": "lookup"},
+    Links:      []string{relatedTraceparent},
+}
+err := telemetry.TraceWithOptions(ctx, "inventory.lookup", opts,
+    func(ctx context.Context, span telemetry.Span) error {
+        if span != nil {
+            span.SetAttribute("cache.hit", false)
+        }
+        return lookup(ctx)
+    })
+```
+
+The other kinds are `SpanKindInternal` (the default) and `SpanKindServer`.
+The callback still runs with a nil span if tracing is disabled or a gate
+refuses the span. The facade ends the span when the callback returns.
+
+### HTTP request tracing
+
+Wrap a `net/http` handler and the client's transport. Pass the request context
+to outbound calls so the client span is a child of the server span.
+
+```go
+client := &http.Client{Transport: telemetry.NewHTTPTransport(nil)}
+mux := http.NewServeMux()
+mux.HandleFunc("GET /users/{id}", func(w http.ResponseWriter, r *http.Request) {
+    telemetry.GetLogger(r.Context(), "users").Info("users.lookup")
+    req, err := http.NewRequestWithContext(r.Context(), http.MethodGet,
+        "https://inventory.example/availability", nil)
+    if err != nil {
+        http.Error(w, "invalid request", http.StatusInternalServerError)
+        return
+    }
+    resp, err := client.Do(req)
+    if err != nil {
+        http.Error(w, "upstream unavailable", http.StatusBadGateway)
+        return
+    }
+    defer resp.Body.Close()
+    w.WriteHeader(resp.StatusCode)
+})
+handler := telemetry.HTTPMiddleware(mux)
+```
+
+Use `telemetry.HTTPMiddleware(mux, telemetry.WithTrustIncomingTrace(false))`
+on a public endpoint to ignore incoming trace headers and baggage. By default
+the middleware continues the caller's trace, including its sampling decision
+with a parent-based sampler. It binds `request_id` from `X-Request-Id` or a
+new ID and `session_id` from `X-Session-Id` or the `session_id` baggage entry.
+
+The server span uses the matched route template, such as `GET /users/{id}`,
+and falls back to the method when no route matched. Server spans mark 5xx
+as errors. Client spans also mark 4xx as errors. HTTP span attributes can
+include paths. They omit credentials, query strings, fragments, headers,
+bodies and raw error messages.
+
+`NewHTTPTransport(nil)` wraps `http.DefaultTransport`. A current local span
+on the server or an existing outbound `traceparent` suppresses that wrapper's
+span and metric. Otherwise `http.server.request.duration` measures through
+handler return and `http.client.request.duration` through transport return,
+both in seconds. Metrics use their own sampling and cardinality policies.
 
 ### Metrics
 
@@ -288,10 +358,25 @@ ctx = telemetry.ClearSessionContext(ctx)
 ### W3C trace propagation
 
 ```go
-// In an HTTP handler — extract incoming traceparent/tracestate.
+// For manual instrumentation, extract and bind the incoming headers.
 pc := telemetry.ExtractW3CContext(req.Header)
-ctx = telemetry.BindPropagationContext(ctx, pc)
+ctx := telemetry.BindPropagationContext(req.Context(), pc)
+err := telemetry.Trace(ctx, "inventory.lookup", func(child context.Context) error {
+    telemetry.InjectTraceparent(child, outbound.Header)
+    return send(outbound)
+})
 ```
+
+The next span joins the remote parent. With no SDK provider the facade keeps
+the trace ID and generates a fresh span ID. Injection preserves the sampled
+flag and valid `tracestate`, replaces stale trace headers and leaves unrelated
+headers alone. It never copies baggage.
+
+Set `PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE=true` to keep logs from sampled
+traces and drop logs from unsampled traces. The live span takes precedence
+over the bound parent. Without a known sampling decision, the event's normal
+log sampling policy applies. Consent, level filters, queue limits and PII
+handling continue to apply.
 
 ### PII sanitization
 
@@ -419,6 +504,7 @@ see [`WithLogOutput`](#log-output).
 | `PROVIDE_LOG_PRETTY_FIELDS` | `""` | Comma-separated field names to display in pretty format |
 | `PROVIDE_TRACE_ENABLED` | `true` | Enable tracing |
 | `PROVIDE_TRACE_SAMPLE_RATE` | `1.0` | Trace sample rate `[0.0, 1.0]` applied to the OTel SDK sampler (min with `PROVIDE_SAMPLING_TRACES_RATE`) |
+| `PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE` | `false` | Follow the current trace's sampled flag when known (`SamplingConfig.LogsFollowTrace`) |
 | `PROVIDE_METRICS_ENABLED` | `true` | Enable metrics |
 | `OTEL_METRICS_EXPORTER` | `otlp` | Comma-separated: `otlp`, `prometheus`, `none` (see [Prometheus](#prometheus)). Any other entry, or `none` mixed with others, is ignored with a `config.metrics_exporter.value_ignored` warning and named in `SetupError`; with nothing left it falls back to `otlp` |
 | `PROVIDE_TELEMETRY_STRICT_CONFIG` | `false` | Make those ignored `OTEL_METRICS_EXPORTER` entries a `*ConfigurationError` instead |

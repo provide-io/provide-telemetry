@@ -3,7 +3,7 @@ version = 1
 [[annotations]]
 path = [
   "README.md",
-  "CLAUDE.md",
+  "AGENTS.md",
   "CHANGELOG.md",
   "SECURITY.md",
   "CONTRIBUTING.md",

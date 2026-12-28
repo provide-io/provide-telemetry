@@ -7,6 +7,15 @@
  */
 
 import {
+  context,
+  propagation,
+  trace,
+  createTraceState,
+  isSpanContextValid,
+  type SpanContext,
+  type Context,
+} from '@opentelemetry/api';
+import {
   type AsyncLocalStorageLike,
   _setAsyncStorageInitDoneForTest,
   awaitAsyncStorageInit,
@@ -39,7 +48,7 @@ type PriorBaggageValue = unknown | typeof BAGGAGE_UNSET;
 type PropagationStore = {
   active: PropagationContext;
   stack: PropagationContext[];
-  otelCtxStack: unknown[];
+  otelCtxStack: (Context | undefined)[];
   /**
    * Parallel stack of prior baggage.* values for each bind frame. Each entry
    * maps the injected key to its value in the logger context *before* the
@@ -175,7 +184,8 @@ function isForwardableTracestate(value: string): boolean {
 function _parseTraceparent(value: string): { traceId?: string; spanId?: string } {
   const parts = value.split('-');
   if (parts.length !== 4) return {};
-  const [version, traceId, spanId] = parts;
+  const [version, traceId, spanId, flags] = parts;
+  if (!/^[0-9a-fA-F]{2}$/.test(flags)) return {};
   if (version.length !== 2 || traceId.length !== 32 || spanId.length !== 16) return {};
   if (version.toLowerCase() === 'ff') return {};
   if (traceId === '0'.repeat(32) || spanId === '0'.repeat(16)) return {};
@@ -280,6 +290,69 @@ export function extractW3cContext(headers: Record<string, string>): PropagationC
   };
 }
 
+export function remoteContext(value: string, state?: string): SpanContext | undefined {
+  const { traceId, spanId } = _parseTraceparent(value);
+  if (!traceId || !spanId) return undefined;
+  return {
+    traceId,
+    spanId,
+    traceFlags: Number.parseInt(value.slice(-2), 16),
+    isRemote: true,
+    traceState: state ? createTraceState(state) : undefined,
+  };
+}
+
+export function traceSampled(): boolean | undefined {
+  const active = trace.getActiveSpan()?.spanContext();
+  if (active && isSpanContextValid(active)) return Boolean(active.traceFlags & 1);
+  const { traceparent } = getActivePropagationContext();
+  const remote = traceparent && remoteContext(traceparent);
+  if (remote && remote.traceId === getTraceContext().trace_id)
+    return Boolean(remote.traceFlags & 1);
+  return undefined;
+}
+
+/** Replace existing W3C fields case-insensitively. Leave unrelated fields alone. */
+export function injectTraceparent(headers: Record<string, string>): Record<string, string> {
+  const active = trace.getActiveSpan()?.spanContext();
+  let parent: string;
+  let state: string | undefined;
+  if (active && isSpanContextValid(active) && !active.isRemote) {
+    parent = `00-${active.traceId}-${active.spanId}-${active.traceFlags.toString(16).padStart(2, '0')}`;
+    state = active.traceState?.serialize();
+  } else {
+    const { trace_id, span_id } = getTraceContext();
+    if (
+      !trace_id ||
+      !span_id ||
+      !/^[a-f0-9]{32}$/.test(trace_id) ||
+      !/^[a-f0-9]{16}$/.test(span_id) ||
+      /^0+$/.test(trace_id) ||
+      /^0+$/.test(span_id)
+    )
+      return headers;
+    const bound = getActivePropagationContext();
+    let flags = '01';
+    if (bound.traceparent && _parseTraceparent(bound.traceparent).traceId === trace_id) {
+      flags = bound.traceparent.slice(-2).toLowerCase();
+      state = bound.tracestate;
+    }
+    parent = `00-${trace_id}-${span_id}-${flags}`;
+  }
+  for (const key of Object.keys(headers)) {
+    if (['traceparent', 'tracestate'].includes(key.toLowerCase())) delete headers[key];
+  }
+  headers.traceparent = parent;
+  if (
+    state &&
+    state.length <= MAX_HEADER_LENGTH &&
+    state.split(',').length <= MAX_TRACESTATE_PAIRS &&
+    isForwardableTracestate(state)
+  )
+    headers.tracestate = state;
+  return headers;
+}
+
 /**
  * Push ctx onto the propagation stack, making it the active context.
  * When traceparent is present and OTel API is available, extracts an OTel
@@ -292,26 +365,19 @@ export function bindPropagationContext(ctx: PropagationContext): void {
   store.stack.push({ ...store.active });
   store.active = { ...store.active, ...ctx };
 
-  // Wire into OTel context chain when traceparent is present.
-  if (ctx.traceparent) {
+  // Node ESM does not provide require(). Use the API directly and supply
+  // a W3C parent even when the host hasn't installed a global propagator.
+  let parent: Context | undefined;
+  const remote = ctx.traceparent && remoteContext(ctx.traceparent, ctx.tracestate);
+  if (remote) {
     try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const otelApi = require('@opentelemetry/api') as {
-        propagation: { extract: (ctx: unknown, carrier: Record<string, string>) => unknown };
-        context: { active: () => unknown };
-      };
-      /* Stryker disable all: OTel context wiring — carrier key, extract call, catch/else sentinels are equivalent when OTel SDK behavior varies */
-      const carrier: Record<string, string> = { traceparent: ctx.traceparent };
-      if (ctx.tracestate) carrier['tracestate'] = ctx.tracestate;
-      const extracted = otelApi.propagation.extract(otelApi.context.active(), carrier);
-      store.otelCtxStack.push(extracted);
+      const extracted = propagation.extract(context.active(), { traceparent: ctx.traceparent });
+      parent = trace.setSpanContext(extracted, remote);
     } catch {
-      store.otelCtxStack.push(undefined);
+      // A broken host propagator must not prevent the facade binding.
     }
-  } else {
-    store.otelCtxStack.push(undefined);
   }
-  /* Stryker restore all */
+  store.otelCtxStack.push(parent);
 
   // Save previous trace context and bridge propagated IDs.
   // Restored by clearPropagationContext() so IDs don't leak.
@@ -322,6 +388,8 @@ export function bindPropagationContext(ctx: PropagationContext): void {
   });
   if (ctx.traceId || ctx.spanId) {
     setTraceContext(ctx.traceId ?? '', ctx.spanId ?? '');
+  } else if (remote) {
+    setTraceContext(remote.traceId, remote.spanId);
   }
 
   // Auto-inject parsed baggage entries as baggage.* log context fields.
@@ -388,7 +456,7 @@ export function getActivePropagationContext(): PropagationContext {
 }
 
 /** Return the top of the OTel context stack, or undefined if empty/no OTel wiring. */
-export function getActiveOtelContext(): unknown | undefined {
+export function getActiveOtelContext(): Context | undefined {
   const stack = _getStore().otelCtxStack;
   // Stryker disable next-line ConditionalExpression: empty stack returns undefined; removing returns undefined from array[-1] which is also undefined
   if (stack.length === 0) return undefined;
@@ -429,4 +497,19 @@ export function _restorePropagationALSForTest(saved: PropagationALS | null): voi
  */
 export function _setPropagationInitDoneForTest(done: boolean): boolean {
   return _setAsyncStorageInitDoneForTest(done);
+}
+
+/** Node HTTP handler scope. Isolate even when the parent already has an ALS store. */
+export function runPropagationScope<T>(ctx: PropagationContext, fn: () => T): T {
+  // The Express entry point runs in Node, where AsyncLocalStorage is available.
+  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+  return _storage
+    .get()!
+    .run(
+      { active: {}, stack: [], otelCtxStack: [], baggagePriorStack: [], traceCtxStack: [] },
+      () => {
+        bindPropagationContext(ctx);
+        return fn();
+      },
+    );
 }

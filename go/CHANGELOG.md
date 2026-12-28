@@ -7,6 +7,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Spans now join a valid remote parent bound with `BindPropagationContext`.
+  OpenTelemetry's parent-based sampler follows the caller's sampling decision.
+  Without a provider, spans keep the bound trace ID for log correlation.
+
+### Added
+
+- `InjectTraceparent` writes the current W3C trace context to an `http.Header`.
+  `TraceWithOptions` accepts server, client and internal span kinds, initial
+  attributes and links to related traces.
+- `HTTPMiddleware` and `NewHTTPTransport` trace `net/http` requests and record
+  `http.server.request.duration` and `http.client.request.duration` in seconds.
+  Use `WithTrustIncomingTrace(false)` to ignore incoming trace headers and
+  baggage at public endpoints.
+- `PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE=true` lets the current trace's sampled
+  flag control log sampling. The default keeps log sampling independent.
+
 ## [0.12.0] — 2026-12-26
 
 ### Added

@@ -197,11 +197,7 @@ jobs:
     # Run only on a csharp/vX.Y.Z tag push, matching how the Rust and npm jobs
     # decouple their patch versions from the Python GitHub Release.
     #
-    # Two packages, not one. The OTel-free core and the
-    # Provide.Telemetry.OpenTelemetry integration are separately shippable, and
-    # an application that upgrades without installing the integration silently
-    # gets no OTLP export. Packing only the core would make that the default
-    # experience.
+    # Ship the core and both optional integrations from the same build.
     if: startsWith(github.ref, 'refs/tags/csharp/')
     runs-on: ubuntu-24.04
     permissions:
@@ -219,7 +215,7 @@ jobs:
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
         with:
           python-version: "3.11"
-      - name: Verify the tag matches both project versions
+      - name: Verify the tag matches all project versions
         # A release whose assembly identity disagrees with its package version
         # is the failure check_version_sync.py was extended to catch; catching
         # it here too means a mistagged release cannot reach a registry.
@@ -228,20 +224,22 @@ jobs:
         run: dotnet build Provide.Telemetry.sln -warnaserror -m:1 -c Release
       - name: Run tests
         run: dotnet test Provide.Telemetry.sln --no-build -m:1 -c Release
-      - name: Pack both packages
+      - name: Pack all three packages
         run: |
           dotnet pack src/Provide.Telemetry/Provide.Telemetry.csproj \
             --no-build -c Release -o ../nupkg
           dotnet pack src/Provide.Telemetry.OpenTelemetry/Provide.Telemetry.OpenTelemetry.csproj \
             --no-build -c Release -o ../nupkg
-      - name: Verify both packages were produced
+          dotnet pack src/Provide.Telemetry.AspNetCore/Provide.Telemetry.AspNetCore.csproj \
+            --no-build -c Release -o ../nupkg
+      - name: Verify all three packages were produced
         # An empty or single-package directory means the split silently
         # regressed; fail here rather than publishing half a release.
         run: |
           count=$(ls ../nupkg/*.nupkg 2>/dev/null | wc -l)
           ls -la ../nupkg || true
-          if [ "$count" -lt 2 ]; then
-            echo "expected 2 .nupkg files, found ${count}" >&2
+          if [ "$count" -ne 3 ]; then
+            echo "expected 3 .nupkg files, found ${count}" >&2
             exit 1
           fi
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
@@ -353,12 +351,12 @@ jobs:
       # Exchange the GitHub OIDC token for a short-lived NuGet.org API key.
       # `user` is the NuGet.org profile the trusted publishing policy is
       # defined on; the policy's package owner is the provide.io organization,
-      # so both Provide.Telemetry packages publish under the org.
+      # so all three Provide.Telemetry packages publish under the org.
       - uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841  # v1.2.0
         id: nuget-login
         with:
           user: livingstaccato
-      - name: Publish both packages to NuGet.org
+      - name: Publish all three packages to NuGet.org
         # --skip-duplicate makes a re-run of a partially published tag
         # idempotent instead of failing on the package that already landed.
         run: |

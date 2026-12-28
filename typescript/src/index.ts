@@ -96,6 +96,8 @@ export type {
 // Tracing (mirrors Python @trace decorator)
 export {
   withTrace,
+  withSpan,
+  type SpanOptions,
   traceDecorator as trace,
   getActiveTraceIds,
   getTracer,
@@ -178,6 +180,7 @@ export type { ErrorClassification } from './slo.js';
 // Propagation
 export {
   extractW3cContext,
+  injectTraceparent,
   parseBaggage,
   bindPropagationContext,
   clearPropagationContext,
@@ -257,3 +260,4 @@ export {
 
 // Shutdown
 export { flushTelemetry, shutdownTelemetry } from './shutdown.js';
+export { createTracedFetch, type TracedFetchOptions } from './fetch.js';

@@ -71,18 +71,9 @@ Known gaps where a language lacks a feature the others already ship. These are
 tracked here instead of under P1 because they are missing surface area, not
 drift between existing surfaces.
 
-- **ASGI/HTTP request-lifecycle middleware (P1 priority).** Only Python ships
-  one: `provide.telemetry.asgi.TelemetryMiddleware` binds request/session
-  context, extracts W3C traceparent/tracestate and baggage, and clears context
-  on response. Every other runtime has the building blocks but no wrapper —
-  TypeScript (`extractW3CContext()` + context helpers, see
-  `typescript/README.md`), Go (`ExtractW3CContext` + explicit contexts, see
-  `go/README.md`), Rust (`extract_w3c_context()` and `bind_context()` /
-  `clear_context()`), and C# (`ExtractW3CContext()`, `Context.PushContext()`,
-  `Context.PushTraceContext()`). Ship an Express/Koa-style middleware for
-  TypeScript, an `httpmw` package for Go, a `tower::Layer` crate module for
-  Rust, and an ASP.NET Core middleware / `IApplicationBuilder` extension for
-  C#.
+- **HTTP request tracing.** All SDKs implement the [request tracing
+  contract](../../spec/telemetry-api.yaml) and exercise the same
+  [cases](../../spec/request_tracing_fixtures.yaml).
 - **Pretty log renderer — resolved 2026-08-13.** `PROVIDE_LOG_FORMAT=pretty`
   now produces an ANSI-coloured renderer in all five languages. Rust's shipped
   as `rust/src/logger/pretty.rs`, C#'s as

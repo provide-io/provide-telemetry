@@ -27,6 +27,7 @@ public class ConfigLiteralPinTests : IDisposable
         "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
         "PROVIDE_TRACE_ENABLED", "PROVIDE_TRACE_SAMPLE_RATE", "PROVIDE_METRICS_ENABLED",
         "PROVIDE_SAMPLING_LOGS_RATE", "PROVIDE_SAMPLING_TRACES_RATE", "PROVIDE_SAMPLING_METRICS_RATE",
+        "PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE",
         "PROVIDE_EXPORTER_LOGS_RETRIES", "PROVIDE_EXPORTER_LOGS_FAIL_OPEN",
         "PROVIDE_EXPORTER_TRACES_RETRIES", "PROVIDE_EXPORTER_TRACES_FAIL_OPEN",
         "PROVIDE_EXPORTER_METRICS_RETRIES", "PROVIDE_EXPORTER_METRICS_FAIL_OPEN",
@@ -65,6 +66,7 @@ public class ConfigLiteralPinTests : IDisposable
         Set("PROVIDE_TRACE_SAMPLE_RATE", "0.5");
         Set("PROVIDE_METRICS_ENABLED", "false");
         Set("PROVIDE_SAMPLING_LOGS_RATE", "0.25");
+        Set("PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE", "true");
         Set("PROVIDE_SAMPLING_TRACES_RATE", "0.5");
         Set("PROVIDE_SAMPLING_METRICS_RATE", "0.75");
         Set("PROVIDE_EXPORTER_LOGS_RETRIES", "2");
@@ -96,6 +98,7 @@ public class ConfigLiteralPinTests : IDisposable
         Assert.Equal(0.5, cfg.Tracing.SampleRate);
         Assert.False(cfg.Metrics.Enabled);
         Assert.Equal(0.25, cfg.Sampling.LogsRate);
+        Assert.True(cfg.Sampling.LogsFollowTrace);
         Assert.Equal(0.5, cfg.Sampling.TracesRate);
         Assert.Equal(0.75, cfg.Sampling.MetricsRate);
         Assert.Equal(2, cfg.Exporter.LogsRetries);

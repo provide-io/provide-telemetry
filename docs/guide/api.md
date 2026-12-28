@@ -300,6 +300,11 @@ Clear all structlog contextvars context.
 
 ## Tracing
 
+Use `with span(name, **attrs)` for an internal operation, `server_span` for
+inbound work or `client_span` for an outbound call. Use
+`linked_span(name, traceparents, **attrs)` to link related W3C contexts.
+An existing `kind` attribute passed to `span` remains a normal attribute.
+
 ### `trace(name: str | None = None) -> Callable`
 
 Decorator that wraps a function in an OTel span. Works on both sync and async
@@ -455,9 +460,11 @@ README](../../typescript/README.md) for usage.
 
 ### `TelemetryMiddleware`
 
-ASGI middleware class. Extracts `x-request-id`, `x-session-id`, and W3C trace
-headers from incoming requests, binds them to contextvars, and clears on
-response.
+Wrap an ASGI application with `TelemetryMiddleware(app, auto_slo=False,
+trust_incoming_trace=True)`. HTTP requests start a server span and record
+duration in seconds. Request and session context is restored on exit.
+WebSockets continue to use the existing context helpers. See
+[request tracing](request-tracing.md) for client transports and trust settings.
 
 ### `bind_websocket_context(scope: dict) -> ContextToken`
 
@@ -488,9 +495,9 @@ supports nested bind/clear pairs.
 Write the current trace context into an outbound headers mapping as W3C
 `traceparent`/`tracestate`. Prefers the live OTel span context (SDK propagator
 injection); without OTel it falls back to the facade contextvars mirrored by
-`@trace`/`span()` and inbound extraction, emitting a version-00 header with the
-sampled flag. No-ops (returns `headers` unchanged) when no valid context is
-current. Returns the same mapping so it composes at call sites:
+`@trace`/`span()` and inbound extraction. The version-00 header preserves the
+bound flags for the same trace and defaults to `01` otherwise. Without a valid
+context it leaves the headers unchanged. It returns the same mapping.
 
 ```python
 await client.post(url, json=payload, headers=inject_traceparent({"authorization": token}))

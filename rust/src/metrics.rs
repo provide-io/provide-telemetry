@@ -46,7 +46,7 @@ fn maybe_record_histogram(
     value: f64,
     attributes: Option<&BTreeMap<String, String>>,
 ) {
-    if !crate::otel::metrics::meter_provider_installed() {
+    if !crate::otel::metrics_provider_effective() {
         return;
     }
     crate::otel::metrics::record_histogram(meta, boundaries, value, attributes);

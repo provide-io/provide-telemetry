@@ -101,7 +101,7 @@ async def test_exception_path_survives_an_app_that_mutated_the_scope() -> None:
 async def test_duration_is_reported_in_milliseconds(monkeypatch: Any) -> None:
     """1.0s elapsed must record exactly 1000.0ms — 1001.0 is a real drift."""
     recorded: list[float] = []
-    ticks = iter([100.0, 101.0])
+    ticks = iter([100.0, 100.0, 101.0, 101.0])
 
     monkeypatch.setattr("provide.telemetry.asgi.middleware.time.perf_counter", lambda: next(ticks))
     monkeypatch.setattr(

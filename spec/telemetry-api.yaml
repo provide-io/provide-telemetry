@@ -655,6 +655,11 @@ config_defaults:
       applicability: [python, typescript, go, rust, csharp]
 
   sampling:
+    - env: PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE
+      type: bool
+      default: "false"
+      description: "Use the active trace's sampled flag for logs. Without a decision, use the log sampling policy."
+      applicability: [python, typescript, go, rust, csharp]
     - env: PROVIDE_SAMPLING_LOGS_RATE
       type: float
       default: "1.0"
@@ -1530,7 +1535,13 @@ request_tracing:
   injection:
     - "inject_traceparent writes version-00 traceparent, and tracestate when there is one, for the live span if there is one, else for the bound trace_id and span_id. With neither, or with an ID that is not valid lowercase hex, the headers are unchanged."
     - "The flags are the live span's. Without a live span they are the bound traceparent's when it has the same trace_id, else 01: a service without OpenTelemetry must not turn an unsampled trace into a sampled one."
-    - "A tracestate that does not fit the W3C grammar is never written. Header names already present are replaced, whatever their case, never duplicated."
+    - "A tracestate that does not fit the W3C grammar is never written. Replace header names case-insensitively. When replacing a traceparent, remove any stale tracestate."
+  log_sampling:
+    - "PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE defaults to false. When enabled, a live sampled decision takes precedence over the bound traceparent's sampled bit. If neither is known, apply the normal log rate."
+    - "The decision replaces only probabilistic log sampling. Level, consent, backpressure, sanitization and accounting still apply."
+  links:
+    - "Each valid supplied W3C traceparent adds a link when the span starts. Ignore malformed entries. The active parent, trace ID and sampler remain independent of links."
+    - "Python exposes linked_span(name, traceparents, **attrs). Other SDKs take traceparent strings in the links field of SpanOptions."
   span_kind:
     - "The kinds are internal, server and client. Every existing entry point keeps opening internal spans."
     - "A server or client span goes through the same consent, sampling and backpressure gates as any other span. A refused span never refuses the request."
@@ -1543,12 +1554,12 @@ request_tracing:
     typescript:
       server: "telemetryMiddleware(options) from @provide-io/telemetry/express"
       client: "createTracedFetch(options)"
-      span_kind: "withSpan(name, { kind, attributes }, (span) => ...)"
+      span_kind: "withSpan(name, { kind, attributes, links }, (span) => ...)"
       package: "no new dependency: the middleware uses only node:http shapes, the client wraps a fetch"
     go:
       server: "HTTPMiddleware(next http.Handler, opts ...HTTPOption) http.Handler"
       client: "NewHTTPTransport(base http.RoundTripper, opts ...HTTPOption) http.RoundTripper"
-      span_kind: "TraceWithOptions(ctx, name, SpanOptions{Kind, Attributes}, func(ctx, Span) error) error"
+      span_kind: "TraceWithOptions(ctx, name, SpanOptions{Kind, Attributes, Links}, func(ctx, Span) error) error"
       package: "root module, standard library only"
     rust:
       server: "http_server::TelemetryLayer, a tower Layer for axum"
@@ -1578,7 +1589,7 @@ request_tracing:
     - "A transport error is recorded on the span, sets the error status and is re-raised unchanged. A 4xx or 5xx response sets the error status and is returned as it is."
     - "Without a live span, the bound context is still injected."
   attributes:
-    description: "OpenTelemetry semantic conventions for HTTP. Never recorded: the query string, userinfo in a URL, headers, bodies."
+    description: "OpenTelemetry semantic conventions for HTTP. HTTP attributes and exception events omit query strings, URL userinfo, headers, bodies and raw exception messages."
     server_span: [http.request.method, url.scheme, url.path, http.route, http.response.status_code, error.type]
     client_span: [http.request.method, url.full, server.address, server.port, http.response.status_code, error.type]
     server_metric: [http.request.method, url.scheme, http.route, http.response.status_code, error.type]

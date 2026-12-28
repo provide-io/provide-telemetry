@@ -33,7 +33,8 @@ Legend:
 | Browser log capture / React helpers | no | idiomatic | no | no | no | idiomatic language difference |
 | `Gauge.value` returns aggregate across all attribute sets | aggregate | last-reading | last-reading | last-reading | last-reading | capability difference — see notes |
 | Counter / gauge / histogram values readable from the instrument | core | core | concrete type only | core | core | core guaranteed; Go's exported `Histogram` interface declares only `Record` |
-| ASGI/HTTP request-lifecycle middleware (binds request/session context, extracts W3C baggage) | core | missing | missing | missing | missing | known gap — Python only |
+| [HTTP request tracing](request-tracing.md) and duration histograms | ASGI, optional HTTPX | Express, fetch | net/http | Tower and reqwest features | ASP.NET Core package, HttpClient | shared request tracing contract |
+| Trace-based log sampling and span links | core | core | core | core | core | opt-in |
 | `PROVIDE_LOG_FORMAT=pretty` renderer | core | core | core | core | core | core guaranteed — C# uses fixed colors, see notes |
 | Prometheus pull: `metrics_handler` / `render_prometheus` and the opt-in listener | core | Node only | core | feature-gated | feature-gated | core guaranteed where the OTLP path is enabled — see notes |
 | Metrics fallback export on shutdown when OTel is unavailable | no | no | no | no | no | uniform — fallback state drops on shutdown in every language; see notes |
@@ -117,13 +118,8 @@ Notes:
   recursed into. Re-entry is detected per goroutine in Go and per thread in
   Python and Rust, so records from other goroutines or threads wait their
   turn and are never dropped.
-- ASGI/HTTP middleware: only Python ships a pre-built request-lifecycle
-  middleware, `provide.telemetry.asgi.TelemetryMiddleware`
-  (`src/provide/telemetry/asgi/middleware.py`). TypeScript, Go, Rust and C#
-  do not; their READMEs show the manual pattern instead — extract W3C context
-  via `extractW3CContext()` / `ExtractW3CContext()` / `extract_w3c_context()`,
-  bind it with the language's context helpers at request start, and clear it
-  at request end.
+- The [HTTP adapters](request-tracing.md) share W3C propagation, route naming,
+  duration metrics and request cleanup. Export still requires a tracer or meter provider.
 - Pretty log rendering: Python, TypeScript, Go, and Rust honour
   `PROVIDE_LOG_FORMAT=pretty` with an ANSI renderer. Python's lives in
   `src/provide/telemetry/logger/pretty.py`, TypeScript's in

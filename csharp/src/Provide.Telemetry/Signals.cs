@@ -104,12 +104,14 @@ internal static class SignalPipeline
     /// sampled twice.
     /// </param>
     /// <param name="observer">Optional stage recorder.</param>
+    /// <param name="followTrace">Use a known trace decision for log sampling.</param>
     public static SignalAdmission Admit(
         string signal,
         string samplingKey,
         string logLevel = "",
         bool sample = true,
-        ISignalPipelineObserver? observer = null)
+        ISignalPipelineObserver? observer = null,
+        bool followTrace = false)
     {
         if (!SignalEnabled(signal)) return SignalAdmission.Rejected(null);
 
@@ -119,7 +121,8 @@ internal static class SignalPipeline
         if (sample)
         {
             observer?.OnStage(PipelineStages.Sampling);
-            if (!Sampling.ShouldSample(signal, samplingKey)) return Reject(signal, null, observer);
+            var traced = followTrace ? Propagation.Sampled() : null;
+            if (!(traced ?? Sampling.ShouldSample(signal, samplingKey))) return Reject(signal, null, observer);
         }
 
         observer?.OnStage(PipelineStages.Backpressure);
@@ -167,7 +170,7 @@ internal static class SignalPipeline
     public static bool Process(LogDispatch dispatch, ISignalPipelineObserver? observer = null)
     {
         var admission = Admit(
-            dispatch.Signal, dispatch.SamplingKey, dispatch.LogLevel, sample: true, observer);
+            dispatch.Signal, dispatch.SamplingKey, dispatch.LogLevel, sample: true, observer, dispatch.FollowTrace);
         if (!admission.Admitted) return false;
 
         try
@@ -225,6 +228,7 @@ internal sealed record LogDispatch
     public string Signal { get; init; } = Signals.Logs;
     public required string SamplingKey { get; init; }
     public required string LogLevel { get; init; }
+    public bool FollowTrace { get; init; }
     public required Func<Dictionary<string, object?>> Harden { get; init; }
     public required Func<
         Dictionary<string, object?>,

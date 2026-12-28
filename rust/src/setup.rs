@@ -58,6 +58,7 @@ pub fn setup_telemetry(config: Option<TelemetryConfig>) -> Result<TelemetryConfi
     // and it must be in force before any provider is installed. Only on this
     // first pass -- a repeated call returns above without re-reading it, so a
     // level set programmatically after setup is never clobbered.
+    let follow_trace = crate::config::follow_trace_from_env()?;
     load_consent_from_env();
     // A stale error from an earlier attempt must not outlive this one; setup
     // records any new one below (an exporter or the Prometheus listener).
@@ -77,6 +78,7 @@ pub fn setup_telemetry(config: Option<TelemetryConfig>) -> Result<TelemetryConfi
     #[cfg(not(feature = "otel"))]
     crate::prometheus::set_status(crate::prometheus::status_without_sdk(&config));
     apply_policies(&config);
+    crate::sampling::set_logs_follow_trace(follow_trace);
     set_active_config(Some(config.clone()));
     // After the providers: the listener serves the pull reader they attached.
     crate::prometheus::sync_listener(&config);
@@ -147,6 +149,7 @@ pub fn shutdown_telemetry(timeout_seconds: Option<f64>) -> Result<(), TelemetryE
     shutdown_otel(timeout_seconds);
     crate::prometheus::set_status(crate::prometheus::Status::ShutDown);
     set_active_config(None);
+    crate::sampling::set_logs_follow_trace(false);
     // Flush before releasing it: the host handed us a writer and is entitled to
     // everything written to it, and dropping a buffered writer here would lose
     // whatever it still held. Released because the telemetry runtime that was
