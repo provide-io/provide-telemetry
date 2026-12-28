@@ -41,7 +41,7 @@ mod secret_patterns_generated;
 mod setup;
 pub mod slo;
 pub mod span;
-#[cfg(all(test, feature = "otel-plain-http"))]
+#[cfg(all(test, feature = "otel"))]
 mod test_certs;
 pub mod testing;
 pub mod tracer;

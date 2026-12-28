@@ -58,7 +58,7 @@ func _validatedSignalEndpointURL(endpoint, signalPath string) (string, error) {
 	if parsed.Scheme == "" || parsed.Host == "" {
 		return "", fmt.Errorf("invalid OTLP endpoint URL %q", signalURL)
 	}
-	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+	if parsed.Scheme != _httpURLScheme && parsed.Scheme != _httpsScheme {
 		return "", fmt.Errorf("invalid OTLP endpoint scheme %q in %q", parsed.Scheme, signalURL)
 	}
 	if err := _validateURLPort(parsed.Port(), parsed, signalURL); err != nil {

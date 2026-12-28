@@ -32,7 +32,11 @@ const (
 	_httpError          = "error.type"
 	_httpRoute          = "http.route"
 	_httpScheme         = "url.scheme"
+	_httpURLScheme      = "http"
 	_httpsScheme        = "https"
+	_unknownHTTPSpan    = "HTTP"
+	_unknownHTTPMethod  = "_OTHER"
+	_httpRequestIDField = "request_id"
 	_httpServerDuration = "http.server.request.duration"
 )
 
@@ -43,7 +47,7 @@ func _httpMethodName(method string) (attr, name string) {
 		http.MethodPatch, http.MethodPost, http.MethodPut, http.MethodTrace:
 		return method, method
 	default:
-		return "_OTHER", "HTTP"
+		return _unknownHTTPMethod, _unknownHTTPSpan
 	}
 }
 

@@ -66,7 +66,7 @@ impl Ended {
 /// adopted, so the facade routes spans to it.
 struct Live {
     ended: Ended,
-    _lock: MutexGuard<'static, ()>,
+    _lock: Option<MutexGuard<'static, ()>>,
 }
 
 impl Live {
@@ -83,7 +83,10 @@ impl Live {
             traces: true,
             metrics: false,
         });
-        Self { ended, _lock: lock }
+        Self {
+            ended,
+            _lock: Some(lock),
+        }
     }
 }
 
@@ -418,4 +421,65 @@ fn span_otel_test_a_span_follows_its_task_across_worker_threads() {
         .map(|span| attributes_of(span)["index"].clone())
         .collect();
     assert_eq!(indexes.len(), 8);
+}
+
+#[test]
+fn span_otel_test_live_provider_fixture_restores_provider_on_drop() {
+    let mut live = Live::start();
+    let _lock = live._lock.take().expect("test lock");
+    let ended = live.ended.clone();
+    drop(live);
+    assert_eq!(
+        crate::otel::adopt::adopted_global_providers(),
+        AdoptedProviders::default()
+    );
+    use opentelemetry::trace::{Span as _, Tracer as _};
+    opentelemetry::global::tracer("cleanup-check")
+        .start("after-fixture")
+        .end();
+    assert!(ended.all().is_empty());
+}
+
+#[test]
+fn span_otel_test_bound_parent_matches_both_active_ids() {
+    let live = Live::start();
+    let _remote = bind_remote("01", None);
+    let other_trace = "e".repeat(32);
+    let batch_id = finish(trace_async("unit.parent-match", |batch| {
+        let other = other_trace.clone();
+        async move {
+            let trace_id = batch.trace_id().to_owned();
+            let span_id = batch.span_id().to_owned();
+            {
+                let _same = set_trace_context(Some(trace_id), Some(span_id.clone()));
+                trace("unit.same-parent", || ());
+            }
+            {
+                let _other = set_trace_context(Some(other), Some(span_id.clone()));
+                trace("unit.same-span-other-trace", || ());
+            }
+            span_id
+        }
+    }));
+    let same = live.ended.named("unit.same-parent");
+    assert!(!same.parent_span_is_remote);
+    assert_eq!(same.parent_span_id.to_string(), batch_id);
+    let other = live.ended.named("unit.same-span-other-trace");
+    assert!(other.parent_span_is_remote);
+    assert_eq!(other.parent_span_id.to_string(), batch_id);
+    assert_eq!(trace_id_of(&other), other_trace);
+}
+
+#[test]
+fn span_otel_test_a_panic_before_future_creation_ends_the_span_once() {
+    let live = Live::start();
+    let mut traced = trace_async("unit.construction_panics", |_| -> std::future::Ready<()> {
+        panic!("before creating a future");
+    });
+
+    assert!(catch_unwind(AssertUnwindSafe(|| poll_once(&mut traced))).is_err());
+    drop(traced);
+    let span = live.ended.named("unit.construction_panics");
+    assert_eq!(span.status, Status::error("panic"));
+    assert_eq!(otel_current_span_id(), "0000000000000000");
 }

@@ -132,7 +132,7 @@ jobs:
       - name: Enforce 100% project line coverage
         env:
           RUST_TEST_THREADS: "1"
-        run: cargo llvm-cov --all-targets --all-features --ignore-filename-regex '/rustlib/src/rust/library/|/\.rustup/|/toolchains/' --fail-uncovered-lines 0 --fail-under-functions 100
+        run: cargo llvm-cov --all-targets --all-features --ignore-filename-regex '/rustlib/src/rust/library/|/\.rustup/|/toolchains/' --fail-uncovered-lines 0 --fail-under-functions 100 --show-missing-lines
 
   # Blocks on any RustSec advisory against the committed Cargo.lock, and
   # separately rejects an advisory exception that is expired or unexplained.

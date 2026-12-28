@@ -35,7 +35,7 @@ func HTTPMiddleware(next http.Handler, opts ...HTTPOption) http.Handler {
 			return
 		}
 		method, name := _httpMethodName(req.Method)
-		scheme := "http"
+		scheme := _httpURLScheme
 		if req.TLS != nil {
 			scheme = _httpsScheme
 		}
@@ -91,7 +91,7 @@ func _bindRequestIDs(ctx context.Context, headers http.Header, baggage string) c
 	if id == "" {
 		id = _randomHex(16)
 	}
-	fields := map[string]any{"request_id": id}
+	fields := map[string]any{_httpRequestIDField: id}
 	if session := cmp.Or(headers.Get("X-Session-Id"), ParseBaggage(baggage)["session_id"]); session != "" {
 		fields["session_id"] = session
 		ctx = BindSessionContext(ctx, session)
