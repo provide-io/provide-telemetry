@@ -67,6 +67,7 @@ public static class ConfigEnv
 
         cfg.Sampling.LogsRate = ValidateRate(
             EnvDouble("PROVIDE_SAMPLING_LOGS_RATE", cfg.Sampling.LogsRate), "PROVIDE_SAMPLING_LOGS_RATE");
+        cfg.Sampling.LogsFollowTrace = EnvBool("PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE", cfg.Sampling.LogsFollowTrace);
         cfg.Sampling.TracesRate = ValidateRate(
             EnvDouble("PROVIDE_SAMPLING_TRACES_RATE", cfg.Sampling.TracesRate), "PROVIDE_SAMPLING_TRACES_RATE");
         cfg.Sampling.MetricsRate = ValidateRate(

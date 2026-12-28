@@ -10,7 +10,7 @@
 //! `LoggerProvider::force_flush`/`shutdown` can sit in its internal retry
 //! loop indefinitely against a closed-port collector.
 
-#![cfg(feature = "otel")]
+#![cfg(feature = "otel-plain-http")]
 
 use std::net::TcpListener;
 use std::time::{Duration, Instant};

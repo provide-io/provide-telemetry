@@ -199,3 +199,87 @@ fn get_logger_after_setup_does_not_reload_consent_from_env() {
     let _ = crate::setup::shutdown_telemetry(None);
     reset_consent_for_tests();
 }
+
+#[test]
+fn follow_trace_env_applies_on_setup_lazy_init_and_reload() {
+    use crate::request_tests::UNSAMPLED;
+    use crate::{
+        bind_propagation_context, extract_w3c_context, reload_runtime_from_env, setup_telemetry,
+    };
+    let _guard = acquire_test_state_lock();
+    reset_logger_state();
+    let _parent = bind_propagation_context(extract_w3c_context(Some(UNSAMPLED), None, None));
+    let var = crate::config::FOLLOW_TRACE_ENV;
+    assert!(acquire_log_ticket("INFO", "test", None).is_some());
+    std::env::set_var(var, "true");
+    get_logger(None).info("unsampled");
+    assert_eq!(crate::get_health_snapshot().dropped_logs, 1);
+    crate::set_logs_follow_trace(false);
+    assert!(acquire_log_ticket("INFO", "test", None).is_some());
+    setup_telemetry(None).unwrap();
+    assert!(acquire_log_ticket("INFO", "test", None).is_none());
+    std::env::set_var(var, "false");
+    reload_runtime_from_env().unwrap();
+    assert!(acquire_log_ticket("INFO", "test", None).is_some());
+    std::env::set_var(var, "yes");
+    crate::reconfigure_telemetry(None).unwrap();
+    assert!(acquire_log_ticket("INFO", "test", None).is_none());
+    std::env::set_var(var, "invalid");
+    assert!(reload_runtime_from_env().unwrap_err().message.contains(var));
+    assert!(acquire_log_ticket("INFO", "test", None).is_none());
+    reset_logger_state();
+}
+
+#[test]
+fn follow_trace_only_overrides_sampling_with_a_valid_decision() {
+    use crate::request_tests::{PARENT, TRACE, UNSAMPLED};
+    use crate::{
+        bind_propagation_context, extract_w3c_context, get_health_snapshot, set_logs_follow_trace,
+        set_queue_policy, QueuePolicy,
+    };
+    let _guard = acquire_test_state_lock();
+    reset_logger_state();
+    set_sampling_policy(
+        Signal::Logs,
+        SamplingPolicy {
+            default_rate: 0.,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let _parent = bind_propagation_context(extract_w3c_context(Some(PARENT), None, None));
+    assert!(acquire_log_ticket("INFO", "test", None).is_none());
+    set_logs_follow_trace(true);
+    assert!(acquire_log_ticket("INFO", "test", None).is_some());
+    assert_eq!(get_health_snapshot().dropped_logs, 1);
+    set_consent_level(ConsentLevel::None);
+    assert!(acquire_log_ticket("INFO", "test", None).is_none());
+    set_consent_level(ConsentLevel::Full);
+    set_queue_policy(QueuePolicy {
+        logs_maxsize: 1,
+        ..Default::default()
+    });
+    let ticket = try_acquire(Signal::Logs).unwrap();
+    assert!(acquire_log_ticket("INFO", "test", None).is_none());
+    drop(ticket);
+    assert_eq!(get_health_snapshot().dropped_logs, 3);
+    for (id, span) in [
+        ("3".repeat(32), "b".repeat(16)),
+        (TRACE.into(), "bad".into()),
+    ] {
+        let _other = set_trace_context(Some(id), Some(span));
+        assert!(acquire_log_ticket("INFO", "test", None).is_none());
+    }
+    drop(_parent);
+    assert!(acquire_log_ticket("INFO", "test", None).is_none());
+    crate::trace("synthetic", || {
+        assert!(acquire_log_ticket("INFO", "test", None).is_none())
+    });
+    set_sampling_policy(Signal::Logs, SamplingPolicy::default()).unwrap();
+    let _parent = bind_propagation_context(extract_w3c_context(Some(UNSAMPLED), None, None));
+    crate::trace("unsampled", || {
+        assert!(acquire_log_ticket("INFO", "test", None).is_none())
+    });
+    assert_eq!(get_health_snapshot().dropped_logs, 8);
+    reset_logger_state();
+}

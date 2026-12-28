@@ -143,6 +143,7 @@ export interface TelemetryConfig {
 
   /** Probabilistic sampling rate for logs (0.0–1.0). */
   samplingLogsRate: number;
+  samplingLogsFollowTrace?: boolean;
   /** Probabilistic sampling rate for traces (0.0–1.0). */
   samplingTracesRate: number;
   /** Probabilistic sampling rate for metrics (0.0–1.0). */
@@ -221,6 +222,7 @@ export interface LoggingOverrides {
  */
 export interface RuntimeOverrides {
   samplingLogsRate?: number;
+  samplingLogsFollowTrace?: boolean;
   samplingTracesRate?: number;
   samplingMetricsRate?: number;
 
@@ -295,6 +297,7 @@ export const DEFAULTS: TelemetryConfig = {
   prometheusRuntime: false,
   prometheusWebConfig: '',
   samplingLogsRate: 1.0,
+  samplingLogsFollowTrace: false,
   samplingTracesRate: 1.0,
   samplingMetricsRate: 1.0,
   backpressureLogsMaxsize: 0,
@@ -341,7 +344,10 @@ export function getConfig(): TelemetryConfig {
  */
 export function applyConfigPolicies(cfg: TelemetryConfig): void {
   // Sampling
-  setSamplingPolicy('logs', { defaultRate: cfg.samplingLogsRate });
+  setSamplingPolicy('logs', {
+    defaultRate: cfg.samplingLogsRate,
+    followTrace: cfg.samplingLogsFollowTrace,
+  });
   setSamplingPolicy('traces', {
     defaultRate: Math.min(cfg.samplingTracesRate, cfg.traceSampleRate),
   });
@@ -521,5 +527,5 @@ export function _resetConfig(): void {
 }
 
 /** Package version — mirrors Python __version__. */
-export const version = '0.12.0';
+export const version = '0.13.0';
 export const __version__ = version;

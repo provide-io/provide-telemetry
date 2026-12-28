@@ -24,6 +24,31 @@ type Tracer interface {
 	Start(ctx context.Context, name string) (context.Context, Span)
 }
 
+// SpanKind identifies the role of a span in a request.
+type SpanKind uint8
+
+const (
+	SpanKindInternal SpanKind = iota
+	SpanKindServer
+	SpanKindClient
+)
+
+// SpanOptions configures a span. The zero value describes an internal span.
+type SpanOptions struct {
+	Kind       SpanKind
+	Attributes map[string]any
+	// Links are W3C traceparent values for related work. Invalid values are
+	// ignored. A link never changes the parent chosen from the context.
+	Links []string
+}
+
+// OptionsTracer allows a backend to apply span options before sampling.
+// Existing Tracers still receive all attributes after Start.
+type OptionsTracer interface {
+	Tracer
+	StartWithOptions(context.Context, string, SpanOptions) (context.Context, Span)
+}
+
 // _noopSpan is a no-op Span implementation used when no real tracer is configured.
 type _noopSpan struct {
 	traceID string
@@ -41,7 +66,10 @@ type _noopTracer struct{}
 
 func (t *_noopTracer) Start(ctx context.Context, name string) (context.Context, Span) {
 	_ = name
-	traceID := _randomHex(16)
+	traceID, _ := GetTraceContext(ctx)
+	if !_isValidTraceID(traceID) {
+		traceID = _randomHex(16)
+	}
 	spanID := _randomHex(8)
 	ctx = SetTraceContext(ctx, traceID, spanID)
 	return ctx, &_noopSpan{traceID: traceID, spanID: spanID}
@@ -108,32 +136,50 @@ func GetTracer(name string) Tracer {
 // and facade spans share one sampling authority (no double-sampling).
 // Without a live provider, ShouldSample(traces) applies as before.
 func Trace(ctx context.Context, name string, fn func(context.Context) error) error {
-	if !TracingEnabled() {
+	return TraceWithOptions(ctx, name, SpanOptions{}, func(ctx context.Context, _ Span) error {
 		return fn(ctx)
+	})
+}
+
+// TraceWithOptions is Trace with a span kind and initial attributes. fn always
+// runs. It receives the original context and a nil span if a gate refused it.
+// The callback must not end the span.
+func TraceWithOptions(ctx context.Context, name string, opts SpanOptions, fn func(context.Context, Span) error) error {
+	if !TracingEnabled() || !ShouldAllow(signalTraces, "") {
+		return fn(ctx, nil)
 	}
-	if !ShouldAllow(signalTraces, "") {
-		return fn(ctx)
-	}
-	if !_hasLiveTraceProvider() {
-		if sampled := _shouldSampleFailOpen(signalTraces, name); !sampled {
-			return fn(ctx)
-		}
+	if !_hasLiveTraceProvider() && !_shouldSampleFailOpen(signalTraces, name) {
+		return fn(ctx, nil)
 	}
 	ticket := TryAcquire(signalTraces)
 	if ticket == nil {
-		return fn(ctx)
+		return fn(ctx, nil)
 	}
 	defer Release(ticket)
 	_incSpansStarted()
 
-	spanCtx, span := _effectiveTracer().Start(ctx, name)
+	spanCtx, span := _startSpan(ctx, name, opts)
 	defer span.End()
-	err := fn(spanCtx)
+	err := fn(context.WithValue(spanCtx, _localSpanKey{}, true), span)
 	if err != nil {
 		// Record exception to span; OTel spans forward this to the backend.
 		span.RecordError(err)
 	}
 	return err
+}
+
+type _localSpanKey struct{}
+
+func _startSpan(ctx context.Context, name string, opts SpanOptions) (context.Context, Span) {
+	tracer := _effectiveTracer()
+	if advanced, ok := tracer.(OptionsTracer); ok {
+		return advanced.StartWithOptions(ctx, name, opts)
+	}
+	ctx, span := tracer.Start(ctx, name)
+	for key, value := range opts.Attributes {
+		span.SetAttribute(key, value)
+	}
+	return ctx, span
 }
 
 // _hasLiveTraceProvider reports whether a live tracer provider is in play — ours

@@ -3,6 +3,8 @@
 // SPDX-Comment: Part of provide-telemetry.
 
 
+using System.Diagnostics;
+
 namespace Provide.Telemetry;
 
 /// <summary>Async-local bound fields, session, and trace context.</summary>
@@ -10,7 +12,7 @@ public static class Context
 {
     private static readonly AsyncLocal<Dictionary<string, object?>?> Bound = new();
     private static readonly AsyncLocal<(string TraceId, string SpanId)?> Trace = new();
-    private static readonly AsyncLocal<PropagationContext?> Propagation = new();
+    private static readonly AsyncLocal<(PropagationContext Headers, ActivityContext Parent)?> Propagation = new();
     private static readonly AsyncLocal<string?> SessionId = new();
 
     public static void BindContext(IReadOnlyDictionary<string, object?> fields)
@@ -85,9 +87,14 @@ public static class Context
         return Trace.Value ?? ("", "");
     }
 
-    internal static void SetPropagation(PropagationContext pc) => Propagation.Value = pc;
+    internal static void SetPropagation(PropagationContext pc, ActivityContext parent) =>
+        Propagation.Value = (pc, parent);
 
-    public static PropagationContext GetPropagationContext() => Propagation.Value ?? new PropagationContext();
+    public static PropagationContext GetPropagationContext() => Propagation.Value?.Headers ?? new PropagationContext();
+
+    // Keep an immutable copy of the validated wire context. A local span pushes
+    // its own ID, then restores the remote pair when it ends.
+    internal static ActivityContext BoundParent => Propagation.Value?.Parent ?? default;
 
     public static void BindSessionContext(string sessionId)
     {

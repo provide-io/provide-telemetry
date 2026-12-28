@@ -111,7 +111,7 @@ async def test_middleware_binds_expected_context_and_clears(monkeypatch: pytest.
 
     async def app(scope: dict[str, Any], recv: Any, send_fn: Any) -> None:
         assert recv is receive
-        assert send_fn is send
+        assert send_fn is not send  # HTTP status capture wraps ASGI send.
         msg = await recv()
         assert msg["type"] == "receive"
         await send_fn({"type": "done", "scope_type": scope["type"], "token": received_token})
@@ -303,7 +303,9 @@ async def test_middleware_websocket_path(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 @pytest.mark.asyncio
-async def test_middleware_extracts_w3c_headers_and_clears_trace_context() -> None:
+async def test_middleware_extracts_w3c_headers_and_clears_trace_context(monkeypatch: pytest.MonkeyPatch) -> None:
+    # No SDK retains the caller IDs. test_http_chain_real_provider checks live child IDs.
+    monkeypatch.setattr("provide.telemetry.tracing.provider._load_otel_trace_api", lambda: None)
     seen_trace_ctx: dict[str, str | None] = {}
 
     async def send(_: dict[str, Any]) -> None:

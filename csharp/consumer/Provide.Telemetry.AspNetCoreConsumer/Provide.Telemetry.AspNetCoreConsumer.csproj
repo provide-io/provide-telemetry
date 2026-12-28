@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ProvideTelemetryVersion Condition="'$(ProvideTelemetryVersion)' == ''">$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../VERSION').Trim())</ProvideTelemetryVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The client handler must arrive through the package's dependency on core. -->
+    <PackageReference Include="Provide.Telemetry.AspNetCore" Version="[$(ProvideTelemetryVersion)]" />
+  </ItemGroup>
+</Project>

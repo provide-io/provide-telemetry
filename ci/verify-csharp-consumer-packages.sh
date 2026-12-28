@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-Comment: Part of provide-telemetry.
 #
-# Packs both NuGet packages into a throwaway local feed and consumes them the
+# Packs the NuGet packages into a throwaway local feed and consumes them the
 # way a customer would: exact-version PackageReference, restore from that feed
 # alone, build, run.
 #
@@ -72,7 +72,8 @@ mkdir -p "${feed_dir}"
 # conversion is build-state dependent, and when it drops the entry the package
 # restores cleanly but the consumer cannot see a single core type. Building
 # first makes the graph explicit and produced the correct nuspec on every run.
-for project in Provide.Telemetry Provide.Telemetry.OpenTelemetry; do
+projects=(Provide.Telemetry Provide.Telemetry.OpenTelemetry Provide.Telemetry.AspNetCore)
+for project in "${projects[@]}"; do
   dotnet build "${csharp_dir}/src/${project}/${project}.csproj" \
     --configuration Release >"${work_dir}/pack-build-${project}.log" 2>&1 || {
       echo "verify-csharp-consumers: failed to build ${project} before packing" >&2
@@ -83,19 +84,19 @@ done
 
 # Pack Release, matching what a release build publishes. Debug is the SDK's
 # default and would test a configuration nobody ships.
-for project in Provide.Telemetry Provide.Telemetry.OpenTelemetry; do
+for project in "${projects[@]}"; do
   dotnet pack "${csharp_dir}/src/${project}/${project}.csproj" \
     --configuration Release --no-build --output "${feed_dir}" >/dev/null
 done
 
-for project in Provide.Telemetry Provide.Telemetry.OpenTelemetry; do
+for project in "${projects[@]}"; do
   if [[ ! -f "${feed_dir}/${project}.${version}.nupkg" ]]; then
     echo "verify-csharp-consumers: ${project}.${version}.nupkg was not produced" >&2
     ls -la "${feed_dir}" >&2
     exit 1
   fi
 done
-echo "verify-csharp-consumers: packed $(ls "${feed_dir}" | tr '\n' ' ')"
+echo "verify-csharp-consumers: packed ${projects[*]} at ${version}"
 
 # Assert the dependency group, not just that a file appeared. A
 # Provide.Telemetry.OpenTelemetry package that does not depend on
@@ -104,16 +105,15 @@ echo "verify-csharp-consumers: packed $(ls "${feed_dir}" | tr '\n' ' ')"
 # place that says so plainly.
 nuspec_dir="${work_dir}/nuspec"
 mkdir -p "${nuspec_dir}"
-unzip -o -q "${feed_dir}/Provide.Telemetry.OpenTelemetry.${version}.nupkg" -d "${nuspec_dir}"
-if ! grep -q "dependency id=\"Provide.Telemetry\"" \
-     "${nuspec_dir}/Provide.Telemetry.OpenTelemetry.nuspec"; then
-  echo "verify-csharp-consumers: the packed integration package declares no dependency on Provide.Telemetry" >&2
-  grep "dependency id" "${nuspec_dir}/Provide.Telemetry.OpenTelemetry.nuspec" >&2 || true
-  exit 1
-fi
-echo "verify-csharp-consumers: integration package depends on Provide.Telemetry ${version}"
-
-
+for project in "${projects[@]:1}"; do
+  unzip -o -q "${feed_dir}/${project}.${version}.nupkg" -d "${nuspec_dir}"
+  if ! grep -q "dependency id=\"Provide.Telemetry\"" "${nuspec_dir}/${project}.nuspec"; then
+    echo "verify-csharp-consumers: ${project} declares no dependency on Provide.Telemetry" >&2
+    grep "dependency id" "${nuspec_dir}/${project}.nuspec" >&2 || true
+    exit 1
+  fi
+  echo "verify-csharp-consumers: ${project} depends on Provide.Telemetry ${version}"
+done
 
 export NUGET_PACKAGES="${work_dir}/packages"
 mkdir -p "${NUGET_PACKAGES}"
@@ -125,7 +125,7 @@ run_consumer() {
   # Drop any build output carried over from a source-tree build: a stale obj/
   # holds the previous restore's assets and would let the consumer resolve
   # against something other than the throwaway feed.
-  rm -rf "${consumer_dir}/bin" "${consumer_dir}/obj"
+  rm -rf "${consumer_dir:?}/bin" "${consumer_dir:?}/obj"
 
   # nuget.org is needed for the third-party graph (OpenTelemetry,
   # Microsoft.Extensions.*), so it cannot simply be cleared. Instead
@@ -173,5 +173,6 @@ XML
 
 run_consumer Provide.Telemetry.ConsumerSmoke
 run_consumer Provide.Telemetry.OpenTelemetryConsumer
+run_consumer Provide.Telemetry.AspNetCoreConsumer
 
-echo "verify-csharp-consumers: both packages install, build and run"
+echo "verify-csharp-consumers: all packages install, build and run"

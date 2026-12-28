@@ -300,6 +300,11 @@ Clear all structlog contextvars context.
 
 ## Tracing
 
+Use `with span(name, **attrs)` for an internal operation, `server_span` for
+inbound work or `client_span` for an outbound call. Use
+`linked_span(name, traceparents, **attrs)` to link related W3C contexts.
+An existing `kind` attribute passed to `span` remains a normal attribute.
+
 ### `trace(name: str | None = None) -> Callable`
 
 Decorator that wraps a function in an OTel span. Works on both sync and async
@@ -455,9 +460,11 @@ README](../../typescript/README.md) for usage.
 
 ### `TelemetryMiddleware`
 
-ASGI middleware class. Extracts `x-request-id`, `x-session-id`, and W3C trace
-headers from incoming requests, binds them to contextvars, and clears on
-response.
+Wrap an ASGI application with `TelemetryMiddleware(app, auto_slo=False,
+trust_incoming_trace=True)`. HTTP requests start a server span and record
+duration in seconds. Request and session context is restored on exit.
+WebSockets continue to use the existing context helpers. See
+[request tracing](request-tracing.md) for client transports and trust settings.
 
 ### `bind_websocket_context(scope: dict) -> ContextToken`
 
@@ -488,9 +495,9 @@ supports nested bind/clear pairs.
 Write the current trace context into an outbound headers mapping as W3C
 `traceparent`/`tracestate`. Prefers the live OTel span context (SDK propagator
 injection); without OTel it falls back to the facade contextvars mirrored by
-`@trace`/`span()` and inbound extraction, emitting a version-00 header with the
-sampled flag. No-ops (returns `headers` unchanged) when no valid context is
-current. Returns the same mapping so it composes at call sites:
+`@trace`/`span()` and inbound extraction. The version-00 header preserves the
+bound flags for the same trace and defaults to `01` otherwise. Without a valid
+context it leaves the headers unchanged. It returns the same mapping.
 
 ```python
 await client.post(url, json=payload, headers=inject_traceparent({"authorization": token}))
@@ -787,5 +794,15 @@ that drive each field.
   `clear_session_context`, `set_trace_context`, and `bind_propagation_context`
   return guard objects in Rust. Drop restores the previous snapshot.
 - `trace` is exposed as a wrapper function in Rust rather than a decorator.
+  `trace_async` is its async form: the closure receives a `Span` handle with
+  `set_attribute` and `record_error`, and the span's ids are current at every
+  poll of the future.
+- A spawned task or a blocking thread starts with an empty context in Rust.
+  `capture_context().scope(future)` and `capture_context().run(closure)` carry
+  the current one across.
+- `inject_traceparent` accepts string-keyed maps and lists of header pairs.
+  It removes previous trace headers regardless of casing when it writes a
+  valid trace parent. `outgoing_propagation_context()` returns the trace
+  headers and validated baggage as a `PropagationContext`.
 - `get_meter()` returns a fallback meter wrapper in Rust; fallback `counter()`,
   `gauge()`, and `histogram()` remain callable without OTel setup.

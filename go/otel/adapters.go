@@ -6,10 +6,13 @@ package otel
 import (
 	"context"
 	"log/slog"
+	"strings"
 
 	telemetry "github.com/provide-io/provide-telemetry/go"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	otelmetric "go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/propagation"
 	oteltrace "go.opentelemetry.io/otel/trace"
 )
 
@@ -18,10 +21,56 @@ type _otelTracerAdapter struct {
 }
 
 func (a _otelTracerAdapter) Start(ctx context.Context, name string) (context.Context, telemetry.Span) {
-	ctx, span := a.inner.Start(ctx, name)
+	return a.StartWithOptions(ctx, name, telemetry.SpanOptions{})
+}
+
+func (a _otelTracerAdapter) StartWithOptions(ctx context.Context, name string, opts telemetry.SpanOptions) (context.Context, telemetry.Span) {
+	// Extract only at the boundary. A nested span inherits its local parent,
+	// even though the wire headers remain available on the derived context.
+	if !oteltrace.SpanContextFromContext(ctx).IsValid() {
+		if pc := telemetry.GetPropagationContext(ctx); pc.Traceparent != "" {
+			ctx = propagation.TraceContext{}.Extract(ctx, propagation.MapCarrier{
+				"traceparent": strings.ToLower(pc.Traceparent),
+				"tracestate":  pc.Tracestate,
+			})
+		}
+	}
+	attrs := make([]attribute.KeyValue, 0, len(opts.Attributes))
+	for key, value := range opts.Attributes {
+		attrs = append(attrs, _spanAttribute(key, telemetry.Harden(value, telemetry.DefaultLimits())))
+	}
+	ctx, span := a.inner.Start(ctx, name, oteltrace.WithSpanKind(_spanKind(opts.Kind)),
+		oteltrace.WithAttributes(attrs...), oteltrace.WithLinks(_spanLinks(opts.Links)...))
 	sc := span.SpanContext()
 	ctx = telemetry.SetTraceContext(ctx, sc.TraceID().String(), sc.SpanID().String())
 	return ctx, &_otelSpanAdapter{inner: span}
+}
+
+func _spanLinks(parents []string) []oteltrace.Link {
+	var links []oteltrace.Link
+	for _, parent := range parents {
+		if len(parent) != 55 {
+			continue
+		}
+		// Extract against an empty context. Failed extraction leaves the
+		// context unchanged and must never produce a link to the current span.
+		ctx := propagation.TraceContext{}.Extract(context.Background(), propagation.MapCarrier{"traceparent": parent})
+		if sc := oteltrace.SpanContextFromContext(ctx); sc.IsValid() {
+			links = append(links, oteltrace.Link{SpanContext: sc})
+		}
+	}
+	return links
+}
+
+func _spanKind(kind telemetry.SpanKind) oteltrace.SpanKind {
+	switch kind {
+	case telemetry.SpanKindServer:
+		return oteltrace.SpanKindServer
+	case telemetry.SpanKindClient:
+		return oteltrace.SpanKindClient
+	default:
+		return oteltrace.SpanKindInternal
+	}
 }
 
 type _otelSpanAdapter struct {
@@ -29,6 +78,14 @@ type _otelSpanAdapter struct {
 }
 
 func (s *_otelSpanAdapter) End() { s.inner.End() }
+
+func (s *_otelSpanAdapter) SetName(name string) { s.inner.SetName(name) }
+
+func (s *_otelSpanAdapter) SetErrorStatus() { s.inner.SetStatus(codes.Error, "") }
+
+func (s *_otelSpanAdapter) RecordExceptionType(kind string) {
+	s.inner.AddEvent("exception", oteltrace.WithAttributes(attribute.String("exception.type", kind)))
+}
 
 // SetAttribute bounds a span attribute before it leaves the process.
 //
@@ -95,4 +152,13 @@ type _otelHistogram struct {
 
 func (h *_otelHistogram) Record(ctx context.Context, value float64, attrs ...slog.Attr) {
 	h.inner.Record(ctx, value, _recordOptions(attrs)...)
+}
+
+func (b *_backend) CurrentTraceState(ctx context.Context) (byte, string, bool, bool) {
+	sc := oteltrace.SpanContextFromContext(ctx)
+	return byte(sc.TraceFlags()), sc.TraceState().String(), sc.IsRemote(), sc.IsValid()
+}
+
+func (b *_backend) WithoutRemoteTrace(ctx context.Context) context.Context {
+	return oteltrace.ContextWithSpanContext(ctx, oteltrace.SpanContext{})
 }

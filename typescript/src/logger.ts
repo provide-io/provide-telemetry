@@ -283,7 +283,10 @@ function applyLazyLoggerPoliciesFromEnv(): void {
   if (_getConfigVersion() !== 0) return;
   loadConsentFromEnv();
   const cfg = configFromEnv();
-  setSamplingPolicy('logs', { defaultRate: cfg.samplingLogsRate });
+  setSamplingPolicy('logs', {
+    defaultRate: cfg.samplingLogsRate,
+    followTrace: cfg.samplingLogsFollowTrace,
+  });
 }
 
 /**

@@ -5,8 +5,11 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::task::{Context as TaskContext, Poll};
 
 use serde_json::Value;
 
@@ -18,8 +21,29 @@ pub struct ContextSnapshot {
     pub span_id: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
+// Propagation metadata is private. User-supplied log fields named "traceparent"
+// cannot select a parent, change sampling decisions or inject headers.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Bindings {
+    pub snapshot: ContextSnapshot,
+    pub remote: Option<crate::propagation::TraceParent>,
+    pub local: bool,
+}
+
+impl Bindings {
+    fn clear_trace(&mut self) {
+        self.snapshot.trace_id = None;
+        self.snapshot.span_id = None;
+        self.remote = None;
+        self.local = false;
+    }
+}
+
+type Scoped = Arc<Mutex<Bindings>>;
+
+#[derive(Default)]
 enum ContextScopeKey {
+    Scoped(Scoped),
     Task(tokio::task::Id),
     #[default]
     Thread,
@@ -28,35 +52,84 @@ enum ContextScopeKey {
 #[derive(Default)]
 pub struct ContextGuard {
     key: ContextScopeKey,
-    previous: ContextSnapshot,
+    previous: Bindings,
     epoch: u64,
 }
 
 thread_local! {
-    static THREAD_CONTEXT: RefCell<ContextSnapshot> = RefCell::new(ContextSnapshot::default());
+    static THREAD_CONTEXT: RefCell<Bindings> = RefCell::new(Bindings::default());
 }
 
-static TASK_CONTEXTS: OnceLock<Mutex<HashMap<tokio::task::Id, ContextSnapshot>>> = OnceLock::new();
+// A Tokio task can poll several requests interleaved (e.g. join!). Scope each
+// future independently and restore both contexts on every return from poll.
+tokio::task_local! {
+    static SCOPED_CONTEXT: Scoped;
+}
+
+pub(crate) struct Scope {
+    context: Scoped,
+    #[cfg(feature = "otel-plain-http")]
+    pub otel: opentelemetry::Context,
+}
+
+impl Scope {
+    pub fn new(bindings: Bindings) -> Self {
+        Self {
+            context: Arc::new(Mutex::new(bindings)),
+            #[cfg(feature = "otel-plain-http")]
+            otel: opentelemetry::Context::current(),
+        }
+    }
+
+    pub fn enter<T>(&self, callback: impl FnOnce() -> T) -> T {
+        #[cfg(feature = "otel-plain-http")]
+        let _attached = self.otel.clone().attach();
+        SCOPED_CONTEXT.sync_scope(self.context.clone(), callback)
+    }
+
+    pub(crate) fn capture(&self) -> CapturedContext {
+        CapturedContext {
+            bindings: crate::_lock::lock(&self.context).clone(),
+            #[cfg(feature = "otel-plain-http")]
+            otel: self.otel.clone(),
+        }
+    }
+
+    pub async fn run<F: Future>(&self, future: F) -> F::Output {
+        #[cfg(feature = "otel-plain-http")]
+        let future = {
+            use opentelemetry::context::FutureExt;
+            future.with_context(self.otel.clone())
+        };
+        SCOPED_CONTEXT.scope(self.context.clone(), future).await
+    }
+}
+
+static TASK_CONTEXTS: OnceLock<Mutex<HashMap<tokio::task::Id, Bindings>>> = OnceLock::new();
 static CONTEXT_EPOCH: AtomicU64 = AtomicU64::new(0);
 
 #[cfg_attr(test, mutants::skip)] // Equivalent mutants only swap in Mutex::default().
-fn empty_task_contexts_mutex() -> Mutex<HashMap<tokio::task::Id, ContextSnapshot>> {
+fn empty_task_contexts_mutex() -> Mutex<HashMap<tokio::task::Id, Bindings>> {
     Mutex::new(HashMap::new())
 }
 
 #[cfg_attr(test, mutants::skip)] // cargo-mutants synthesizes tokio::task::Id::default(), which cannot compile.
-fn task_contexts() -> &'static Mutex<HashMap<tokio::task::Id, ContextSnapshot>> {
+fn task_contexts() -> &'static Mutex<HashMap<tokio::task::Id, Bindings>> {
     TASK_CONTEXTS.get_or_init(empty_task_contexts_mutex)
 }
 
 fn current_scope_key() -> ContextScopeKey {
+    if let Ok(scoped) = SCOPED_CONTEXT.try_with(Arc::clone) {
+        return ContextScopeKey::Scoped(scoped);
+    }
     tokio::task::try_id()
         .map(ContextScopeKey::Task)
         .unwrap_or(ContextScopeKey::Thread)
 }
 
-fn current_snapshot() -> ContextSnapshot {
+pub(crate) fn current_bindings() -> Bindings {
     match current_scope_key() {
+        ContextScopeKey::Scoped(scoped) => crate::_lock::lock(&scoped).clone(),
         ContextScopeKey::Task(task_id) => crate::_lock::lock(task_contexts())
             .get(&task_id)
             .cloned()
@@ -65,15 +138,16 @@ fn current_snapshot() -> ContextSnapshot {
     }
 }
 
-fn set_snapshot_for_key(key: ContextScopeKey, snapshot: ContextSnapshot) {
+fn set_snapshot_for_key(key: &ContextScopeKey, snapshot: Bindings) {
     match key {
+        ContextScopeKey::Scoped(scoped) => *crate::_lock::lock(scoped) = snapshot,
         ContextScopeKey::Task(task_id) => {
             let mut map = crate::_lock::lock(task_contexts());
-            if snapshot == ContextSnapshot::default() {
-                // Remove the entry when restoring to default to prevent unbounded growth
-                map.remove(&task_id);
+            if snapshot == Bindings::default() {
+                // Remove the entry when restoring to default to prevent unbounded growth.
+                map.remove(task_id);
             } else {
-                map.insert(task_id, snapshot);
+                map.insert(*task_id, snapshot);
             }
         }
         ContextScopeKey::Thread => {
@@ -84,11 +158,11 @@ fn set_snapshot_for_key(key: ContextScopeKey, snapshot: ContextSnapshot) {
     }
 }
 
-fn replace_snapshot(next: ContextSnapshot) -> ContextGuard {
+pub(crate) fn replace_snapshot(next: Bindings) -> ContextGuard {
     let key = current_scope_key();
-    let previous = current_snapshot();
+    let previous = current_bindings();
     let epoch = CONTEXT_EPOCH.load(Ordering::SeqCst);
-    set_snapshot_for_key(key, next);
+    set_snapshot_for_key(&key, next);
     ContextGuard {
         key,
         previous,
@@ -97,7 +171,7 @@ fn replace_snapshot(next: ContextSnapshot) -> ContextGuard {
 }
 
 pub fn get_context() -> BTreeMap<String, Value> {
-    current_snapshot().fields
+    current_bindings().snapshot.fields
 }
 
 pub fn bind_context<I, K>(fields: I) -> ContextGuard
@@ -105,44 +179,45 @@ where
     I: IntoIterator<Item = (K, Value)>,
     K: Into<String>,
 {
-    let mut next = current_snapshot();
+    let mut next = current_bindings();
     for (key, value) in fields {
-        next.fields.insert(key.into(), value);
+        next.snapshot.fields.insert(key.into(), value);
     }
     replace_snapshot(next)
 }
 
 pub fn unbind_context(keys: &[&str]) -> ContextGuard {
-    let mut next = current_snapshot();
+    let mut next = current_bindings();
     for key in keys {
-        next.fields.remove(*key);
+        next.snapshot.fields.remove(*key);
     }
     replace_snapshot(next)
 }
 
 pub fn clear_context() -> ContextGuard {
-    let mut next = current_snapshot();
-    next.fields.clear();
+    let mut next = current_bindings();
+    next.snapshot.fields.clear();
     replace_snapshot(next)
 }
 
 pub fn bind_session_context(session_id: impl Into<String>) -> ContextGuard {
-    let mut next = current_snapshot();
+    let mut next = current_bindings();
     let session_id = session_id.into();
-    next.session_id = Some(session_id.clone());
-    next.fields
+    next.snapshot.session_id = Some(session_id.clone());
+    next.snapshot
+        .fields
         .insert("session_id".to_string(), Value::String(session_id));
     replace_snapshot(next)
 }
 
 pub fn get_session_id() -> Option<String> {
-    current_snapshot().session_id
+    current_bindings().snapshot.session_id
 }
 
 pub fn clear_session_context() -> ContextGuard {
-    let mut next = current_snapshot();
-    next.session_id = None;
-    next.fields.remove("session_id");
+    let mut next = current_bindings();
+    next.snapshot.session_id = None;
+    next.snapshot.fields.remove("session_id");
     replace_snapshot(next)
 }
 
@@ -150,20 +225,21 @@ pub(crate) fn set_trace_context_internal(
     trace_id: Option<String>,
     span_id: Option<String>,
 ) -> ContextGuard {
-    let mut next = current_snapshot();
-    next.trace_id = trace_id;
-    next.span_id = span_id;
+    let mut next = current_bindings();
+    next.snapshot.trace_id = trace_id;
+    next.snapshot.span_id = span_id;
+    next.local = false;
     replace_snapshot(next)
 }
 
 pub(crate) fn trace_snapshot() -> ContextSnapshot {
-    current_snapshot()
+    current_bindings().snapshot
 }
 
 pub(crate) fn reset_context_for_tests() {
     CONTEXT_EPOCH.fetch_add(1, Ordering::SeqCst);
     THREAD_CONTEXT.with(|ctx| {
-        *ctx.borrow_mut() = ContextSnapshot::default();
+        *ctx.borrow_mut() = Bindings::default();
     });
     crate::_lock::lock(task_contexts()).clear();
 }
@@ -171,21 +247,18 @@ pub(crate) fn reset_context_for_tests() {
 pub(crate) fn reset_trace_context_for_tests() {
     CONTEXT_EPOCH.fetch_add(1, Ordering::SeqCst);
     THREAD_CONTEXT.with(|ctx| {
-        let mut snapshot = ctx.borrow_mut();
-        snapshot.trace_id = None;
-        snapshot.span_id = None;
+        ctx.borrow_mut().clear_trace();
     });
     let mut tasks = crate::_lock::lock(task_contexts());
-    for snapshot in tasks.values_mut() {
-        snapshot.trace_id = None;
-        snapshot.span_id = None;
+    for bindings in tasks.values_mut() {
+        bindings.clear_trace();
     }
 }
 
 impl Drop for ContextGuard {
     fn drop(&mut self) {
         if CONTEXT_EPOCH.load(Ordering::SeqCst) == self.epoch {
-            set_snapshot_for_key(self.key, self.previous.clone());
+            set_snapshot_for_key(&self.key, std::mem::take(&mut self.previous));
         }
     }
 }
@@ -273,7 +346,7 @@ mod tests {
         let _guard = acquire_test_state_lock();
         reset_context_for_tests();
 
-        assert_eq!(current_scope_key(), ContextScopeKey::Thread);
+        assert!(matches!(current_scope_key(), ContextScopeKey::Thread));
 
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -282,7 +355,7 @@ mod tests {
         runtime.block_on(async {
             tokio::spawn(async {
                 let task_id = tokio::task::id();
-                assert_eq!(current_scope_key(), ContextScopeKey::Task(task_id));
+                assert!(matches!(current_scope_key(), ContextScopeKey::Task(id) if id == task_id));
 
                 let _bound = bind_context([("task_id".to_string(), json!(task_id.to_string()))]);
                 assert_eq!(
@@ -345,19 +418,23 @@ mod tests {
                 let task_id = tokio::task::id();
                 crate::_lock::lock(task_contexts()).insert(
                     task_id,
-                    ContextSnapshot {
-                        trace_id: Some("trace".to_string()),
-                        span_id: Some("span".to_string()),
-                        ..ContextSnapshot::default()
+                    Bindings {
+                        snapshot: ContextSnapshot {
+                            trace_id: Some("trace".to_string()),
+                            span_id: Some("span".to_string()),
+                            ..ContextSnapshot::default()
+                        },
+                        ..Default::default()
                     },
                 );
 
                 reset_trace_context_for_tests();
 
                 let tasks = crate::_lock::lock(task_contexts());
-                let snapshot = tasks
+                let snapshot = &tasks
                     .get(&task_id)
-                    .expect("task snapshot should still exist");
+                    .expect("task snapshot should still exist")
+                    .snapshot;
                 assert_eq!(snapshot.trace_id, None);
                 assert_eq!(snapshot.span_id, None);
             })
@@ -366,3 +443,77 @@ mod tests {
         });
     }
 }
+
+/// A snapshot of the SDK and OpenTelemetry context that can cross task and thread boundaries.
+#[derive(Clone)]
+pub struct CapturedContext {
+    bindings: Bindings,
+    #[cfg(feature = "otel-plain-http")]
+    otel: opentelemetry::Context,
+}
+
+/// Capture the current request fields and trace for work spawned elsewhere.
+pub fn capture_context() -> CapturedContext {
+    CapturedContext {
+        bindings: current_bindings(),
+        #[cfg(feature = "otel-plain-http")]
+        otel: opentelemetry::Context::current(),
+    }
+}
+
+impl CapturedContext {
+    fn into_scope(self) -> Scope {
+        Scope {
+            context: Arc::new(Mutex::new(self.bindings)),
+            #[cfg(feature = "otel-plain-http")]
+            otel: self.otel,
+        }
+    }
+
+    /// Carry the captured context through each poll and through cancellation.
+    pub fn scope<F: Future>(self, future: F) -> ContextScope<F> {
+        self.scope_with(|| future)
+    }
+
+    pub(crate) fn scope_with<F: Future>(self, make: impl FnOnce() -> F) -> ContextScope<F> {
+        let scope = self.into_scope();
+        let future = Some(Box::pin(scope.enter(make)));
+        ContextScope { scope, future }
+    }
+
+    /// Run a closure in this context and restore the calling thread afterwards.
+    pub fn run<T>(self, callback: impl FnOnce() -> T) -> T {
+        self.into_scope().enter(callback)
+    }
+}
+
+/// Future created by [CapturedContext::scope].
+pub struct ContextScope<F> {
+    scope: Scope,
+    future: Option<Pin<Box<F>>>,
+}
+
+impl<F: Future> Future for ContextScope<F> {
+    type Output = F::Output;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<Self::Output> {
+        let this = &mut *self;
+        this.scope.enter(|| {
+            this.future
+                .as_mut()
+                .expect("future is present until drop")
+                .as_mut()
+                .poll(cx)
+        })
+    }
+}
+
+impl<F> Drop for ContextScope<F> {
+    fn drop(&mut self) {
+        self.scope.enter(|| self.future = None);
+    }
+}
+
+#[cfg(test)]
+#[path = "context_scope_tests.rs"]
+mod scope_tests;

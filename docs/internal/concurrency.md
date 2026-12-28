@@ -139,11 +139,9 @@ cannot be safely swapped after spans are in flight.
   entirely — metrics and logs then return `DeadlineExceeded` without exporting.
 - Per-request context flows through Go's standard `context.Context`. There
   is no ambient goroutine-local storage; every function that needs trace
-  or session state receives a `context.Context` parameter. Go ships no
-  HTTP middleware — the caller extracts inbound context with
-  `ExtractW3CContext` / `BindPropagationContext` at request start and lets
-  the `context.Context` fall out of scope at request end. Only Python has a
-  pre-built request-lifecycle wrapper; see the capability matrix.
+  or session state receives a `context.Context` parameter. `HTTPMiddleware` derives
+  that context for each request. Pass it to outbound requests through
+  `http.NewRequestWithContext` so `NewHTTPTransport` can create a child span.
 - Cardinality and consent subsystems use a two-phase prune pattern
   (snapshot candidates under the lock, release, delete survivors under
   the lock again) so they never hold the mutex across expensive
@@ -166,6 +164,23 @@ cannot be safely swapped after spans are in flight.
   guards that restore the previous snapshot on `Drop`. This gives the same
   nesting and task-isolation semantics as Python's contextvars without
   requiring a process-global mutable context.
+- A snapshot is stored per tokio task when there is a task id, and per thread
+  otherwise. A new task or a blocking thread starts empty: nothing is
+  inherited. `capture_context()` copies the current snapshot;
+  `CapturedContext::scope(future)` swaps it in for each poll of the future and
+  back out afterwards, and `CapturedContext::run(closure)` does the same around
+  one call. Bindings made inside stay inside. This does not depend on tokio and
+  also separates futures joined inside one task, which otherwise share that
+  task's snapshot.
+- The per-task snapshots are in one table behind one mutex, so every context
+  read and bind in an unscoped task takes that lock. While a scope is entered
+  its snapshot uses a mutex private to the scope. Reads and binds avoid the
+  shared task table, and the scope follows the future across threads.
+  `benches/async_service.rs` measures both.
+- `trace_async` uses the same per-poll swap, so a span's ids are current only
+  while its own future is being polled. Guards still restore the previous
+  snapshot on `Drop` and must be dropped in reverse order of creation; holding
+  a guard across an `.await` is safe inside a scope and inside a spawned task.
 - Policy state (sampling, cardinality, backpressure, resilience,
   classification) lives behind `OnceLock<Mutex<T>>`; the mutex is held only
   long enough to clone out the relevant frozen struct or increment a

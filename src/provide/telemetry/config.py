@@ -165,6 +165,7 @@ class SamplingConfig:
     logs_rate: float = 1.0
     traces_rate: float = 1.0
     metrics_rate: float = 1.0
+    logs_follow_trace: bool = False
 
     def __post_init__(self) -> None:
         _validate_rate(self.logs_rate, "sampling rate must be between 0 and 1")
@@ -387,6 +388,9 @@ class TelemetryConfig:
                 ),
             ),
             sampling=SamplingConfig(
+                logs_follow_trace=_parse_env_bool(
+                    data.get("PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE"), False, "PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE"
+                ),
                 logs_rate=_parse_env_float(data.get("PROVIDE_SAMPLING_LOGS_RATE", "1.0"), "PROVIDE_SAMPLING_LOGS_RATE"),
                 traces_rate=_parse_env_float(
                     data.get("PROVIDE_SAMPLING_TRACES_RATE", "1.0"), "PROVIDE_SAMPLING_TRACES_RATE"

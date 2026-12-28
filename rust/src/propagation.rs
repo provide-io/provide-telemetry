@@ -3,12 +3,12 @@
 // SPDX-Comment: Part of provide-telemetry.
 //
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::hash::BuildHasher;
 
 use serde_json::Value;
 
-use crate::context::{bind_context, ContextGuard};
-use crate::tracer::set_trace_context;
+use crate::context::{current_bindings, replace_snapshot, Bindings, ContextGuard};
 
 const MAX_HEADER_LENGTH: usize = 512;
 const MAX_TRACESTATE_PAIRS: usize = 32;
@@ -24,15 +24,175 @@ pub struct PropagationContext {
 }
 
 pub struct PropagationGuard {
-    trace_guard: Option<ContextGuard>,
-    context_guard: Option<ContextGuard>,
+    _guard: ContextGuard,
 }
 
-impl Drop for PropagationGuard {
-    #[cfg_attr(test, mutants::skip)] // Equivalent mutant: fields still drop after an empty body.
-    fn drop(&mut self) {
-        drop(self.trace_guard.take());
-        drop(self.context_guard.take());
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TraceParent {
+    pub trace_id: String,
+    pub span_id: String,
+    pub flags: u8,
+    pub tracestate: Option<String>,
+}
+
+impl TraceParent {
+    pub fn parse(parent: &str, state: Option<&str>) -> Option<Self> {
+        let parsed = extract_w3c_context(Some(parent), state, None);
+        Some(Self {
+            trace_id: parsed.trace_id?,
+            span_id: parsed.span_id?,
+            flags: u8::from_str_radix(&parent[53..], 16).expect("validated flags"),
+            tracestate: parsed.tracestate,
+        })
+    }
+}
+
+pub(crate) fn valid_id(id: &str, length: usize) -> bool {
+    id.len() == length
+        && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        && id.bytes().any(|b| b != b'0')
+}
+
+pub(crate) fn bind_parent(bindings: &mut Bindings, context: &PropagationContext) {
+    let parent = context
+        .traceparent
+        .as_deref()
+        .and_then(|value| TraceParent::parse(value, context.tracestate.as_deref()));
+    bindings.snapshot.trace_id = parent
+        .as_ref()
+        .map(|p| p.trace_id.clone())
+        .or_else(|| context.trace_id.clone());
+    bindings.snapshot.span_id = parent
+        .as_ref()
+        .map(|p| p.span_id.clone())
+        .or_else(|| context.span_id.clone());
+    bindings.remote = parent;
+    bindings.local = false;
+}
+
+#[cfg(feature = "otel-plain-http")]
+pub(crate) fn live_span() -> Option<opentelemetry::trace::SpanContext> {
+    use opentelemetry::trace::TraceContextExt;
+    let cx = opentelemetry::Context::current();
+    let span = cx.span();
+    let sc = span.span_context();
+    sc.is_valid().then(|| sc.clone())
+}
+
+// Synthetic IDs have no W3C sampling decision of their own. In particular,
+// the 01 injection default must never override an independent log policy.
+pub(crate) fn sampled_decision() -> Option<bool> {
+    #[cfg(feature = "otel-plain-http")]
+    if let Some(span) = live_span() {
+        return Some(span.is_sampled());
+    }
+    let bound = current_bindings();
+    let remote = bound.remote?;
+    if remote.trace_id != bound.snapshot.trace_id? || !valid_id(&bound.snapshot.span_id?, 16) {
+        return None;
+    }
+    Some(remote.flags & 1 != 0)
+}
+
+pub(crate) fn outbound() -> Option<TraceParent> {
+    #[cfg(feature = "otel-plain-http")]
+    if let Some(sc) = live_span() {
+        return Some(TraceParent {
+            trace_id: sc.trace_id().to_string(),
+            span_id: sc.span_id().to_string(),
+            flags: sc.trace_flags().to_u8(),
+            tracestate: extract_w3c_context(None, Some(&sc.trace_state().header()), None)
+                .tracestate,
+        });
+    }
+    let bound = current_bindings();
+    let trace_id = bound.snapshot.trace_id.filter(|v| valid_id(v, 32))?;
+    let span_id = bound.snapshot.span_id.filter(|v| valid_id(v, 16))?;
+    let remote = bound.remote.filter(|r| r.trace_id == trace_id);
+    Some(TraceParent {
+        trace_id,
+        span_id,
+        flags: remote.as_ref().map_or(1, |r| r.flags),
+        tracestate: remote.and_then(|r| r.tracestate),
+    })
+}
+
+/// Destination for outgoing W3C trace headers.
+pub trait TraceHeaders: Extend<(String, String)> {
+    /// Remove all traceparent and tracestate entries regardless of casing.
+    fn clear_trace_headers(&mut self);
+}
+
+fn keep_header(name: &str) -> bool {
+    !name.eq_ignore_ascii_case("traceparent") && !name.eq_ignore_ascii_case("tracestate")
+}
+
+impl TraceHeaders for BTreeMap<String, String> {
+    fn clear_trace_headers(&mut self) {
+        self.retain(|name, _| keep_header(name));
+    }
+}
+
+impl<S: BuildHasher> TraceHeaders for HashMap<String, String, S> {
+    fn clear_trace_headers(&mut self) {
+        self.retain(|name, _| keep_header(name));
+    }
+}
+
+impl TraceHeaders for Vec<(String, String)> {
+    fn clear_trace_headers(&mut self) {
+        self.retain(|(name, _)| keep_header(name));
+    }
+}
+
+fn format_traceparent(parent: &TraceParent) -> String {
+    format!(
+        "00-{}-{}-{:02x}",
+        parent.trace_id, parent.span_id, parent.flags
+    )
+}
+
+/// Return W3C propagation values for callers that select which headers to send.
+/// Baggage is returned separately, after validating its size and header bytes.
+pub fn outgoing_propagation_context() -> PropagationContext {
+    let bound = current_bindings();
+    let baggage = bound
+        .snapshot
+        .fields
+        .get("baggage")
+        .and_then(Value::as_str)
+        .filter(|value| {
+            !value.is_empty()
+                && value.len() <= MAX_BAGGAGE_LENGTH
+                && value.bytes().all(|b| matches!(b, b' '..=b'~'))
+        })
+        .map(str::to_owned);
+    if let Some(parent) = outbound() {
+        PropagationContext {
+            traceparent: Some(format_traceparent(&parent)),
+            tracestate: parent.tracestate,
+            baggage,
+            trace_id: Some(parent.trace_id),
+            span_id: Some(parent.span_id),
+        }
+    } else {
+        PropagationContext {
+            baggage,
+            ..Default::default()
+        }
+    }
+}
+
+/// Replace W3C trace headers case-insensitively. Baggage is never injected.
+/// Without valid trace IDs the collection is left alone.
+pub fn inject_traceparent(headers: &mut impl TraceHeaders) {
+    let Some(parent) = outbound() else {
+        return;
+    };
+    headers.clear_trace_headers();
+    headers.extend([("traceparent".into(), format_traceparent(&parent))]);
+    if let Some(state) = parent.tracestate {
+        headers.extend([("tracestate".into(), state)]);
     }
 }
 
@@ -188,34 +348,26 @@ pub fn extract_w3c_context(
 }
 
 pub fn bind_propagation_context(context: PropagationContext) -> PropagationGuard {
-    let mut fields = Vec::new();
-    if let Some(traceparent) = context.traceparent.clone() {
-        fields.push(("traceparent".to_string(), Value::String(traceparent)));
+    let mut next = current_bindings();
+    if context.traceparent.is_some() || context.trace_id.is_some() || context.span_id.is_some() {
+        bind_parent(&mut next, &context);
+        next.snapshot.fields.remove("tracestate");
     }
-    if let Some(tracestate) = context.tracestate.clone() {
-        fields.push(("tracestate".to_string(), Value::String(tracestate)));
+    let fields = &mut next.snapshot.fields;
+    if let Some(traceparent) = context.traceparent {
+        fields.insert("traceparent".to_string(), Value::String(traceparent));
     }
-    if let Some(ref baggage) = context.baggage {
-        fields.push(("baggage".to_string(), Value::String(baggage.clone())));
-        for (k, v) in parse_baggage(baggage) {
-            fields.push((format!("baggage.{k}"), Value::String(v)));
+    if let Some(tracestate) = context.tracestate {
+        fields.insert("tracestate".to_string(), Value::String(tracestate));
+    }
+    if let Some(baggage) = context.baggage {
+        for (k, v) in parse_baggage(&baggage) {
+            fields.insert(format!("baggage.{k}"), Value::String(v));
         }
+        fields.insert("baggage".to_string(), Value::String(baggage));
     }
-
-    let context_guard = if fields.is_empty() {
-        None
-    } else {
-        Some(bind_context(fields))
-    };
-    let trace_guard = if context.trace_id.is_some() || context.span_id.is_some() {
-        Some(set_trace_context(context.trace_id, context.span_id))
-    } else {
-        None
-    };
-
     PropagationGuard {
-        trace_guard,
-        context_guard,
+        _guard: replace_snapshot(next),
     }
 }
 
@@ -281,3 +433,7 @@ mod tests {
         assert_eq!(trace.get("span_id"), Some(&None));
     }
 }
+
+#[cfg(test)]
+#[path = "propagation_inject_tests.rs"]
+mod inject_tests;

@@ -23,7 +23,7 @@ from provide.telemetry.config import TelemetryConfig
 from provide.telemetry.levels import _TABLE as _LEVEL_TABLE
 from provide.telemetry.levels import LogSeverity, parse_level
 from provide.telemetry.logger import _reserved_fields
-from provide.telemetry.logger.context import get_context
+from provide.telemetry.logger.context import _log_fields, get_context
 from provide.telemetry.schema.events import EventSchemaError, validate_event_name, validate_required_keys
 from provide.telemetry.tracing.context import get_span_id, get_trace_id
 
@@ -179,7 +179,7 @@ def merge_runtime_context(_: Any, __: str, event_dict: dict[str, Any]) -> dict[s
     values stand -- the same rule ``add_standard_fields`` applies to
     ``service``/``env``/``version``.
     """
-    event_dict.update(get_context())
+    event_dict.update(_log_fields(get_context()))
     replaced = []
     for key, live in (("trace_id", get_trace_id()), ("span_id", get_span_id())):
         if live is not None:

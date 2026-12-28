@@ -5,11 +5,13 @@
  * Runtime sampling policy — mirrors Python provide.telemetry.sampling.
  */
 
+import { traceSampled } from './propagation.js';
 import { ConfigurationError } from './exceptions.js';
 import { _droppedField, _incrementHealth } from './health.js';
 
 export interface SamplingPolicy {
   defaultRate: number;
+  followTrace?: boolean;
   overrides?: Record<string, number>;
 }
 
@@ -43,6 +45,7 @@ export function setSamplingPolicy(signal: string, policy: SamplingPolicy): void 
   _validateSignal(signal);
   _policies[signal] = {
     defaultRate: _clamp(policy.defaultRate),
+    followTrace: policy.followTrace,
     overrides: policy.overrides
       ? Object.fromEntries(Object.entries(policy.overrides).map(([k, v]) => [k, _clamp(v)]))
       : undefined,
@@ -54,6 +57,7 @@ export function getSamplingPolicy(signal: string): SamplingPolicy {
   const _policy = _policies[signal] ?? DEFAULT_POLICY;
   return {
     defaultRate: _policy.defaultRate,
+    followTrace: _policy.followTrace,
     overrides: _policy.overrides ? { ..._policy.overrides } : undefined,
   };
 }
@@ -61,6 +65,13 @@ export function getSamplingPolicy(signal: string): SamplingPolicy {
 export function shouldSample(signal: string, key?: string): boolean {
   _validateSignal(signal);
   const _policy = _policies[signal] ?? DEFAULT_POLICY;
+  if (signal === 'logs' && _policy.followTrace) {
+    const decision = traceSampled();
+    if (decision !== undefined) {
+      if (!decision) _incrementHealth(_droppedField(signal));
+      return decision;
+    }
+  }
   const overrides = _policy.overrides;
   // Only consult the override map when an explicit non-null key is provided.
   // Using `key ?? signal` would cause any override keyed by signal name (e.g. "logs")

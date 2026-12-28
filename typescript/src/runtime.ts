@@ -365,6 +365,7 @@ export function reloadRuntimeFromEnv(): void {
   // Apply only hot fields via overrides
   const overrides: RuntimeOverrides = {
     samplingLogsRate: fresh.samplingLogsRate,
+    samplingLogsFollowTrace: fresh.samplingLogsFollowTrace,
     samplingTracesRate: fresh.samplingTracesRate,
     samplingMetricsRate: fresh.samplingMetricsRate,
     backpressureLogsMaxsize: fresh.backpressureLogsMaxsize,

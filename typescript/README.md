@@ -223,6 +223,35 @@ try {
 }
 ```
 
+### Trace HTTP requests
+
+```typescript
+import express from 'express';
+import { createTracedFetch, setupTelemetry } from '@provide-io/telemetry';
+import { telemetryMiddleware } from '@provide-io/telemetry/express';
+
+setupTelemetry({ serviceName: 'storefront' });
+const app = express();
+app.use(telemetryMiddleware({ trustIncomingTrace: false }));
+const tracedFetch = createTracedFetch();
+app.get('/users/:id', async (req, res) => {
+  const result = await tracedFetch('https://profiles.example/users/' + encodeURIComponent(req.params.id));
+  res.status(result.status).send(await result.text());
+});
+```
+
+Keep the default incoming trust between trusted services. The middleware
+uses Express's matched route. For a mounted router, supply a `route` callback
+that returns the full template. The adapter records one duration in seconds
+on finish, disconnect or error. Pass an existing fetch as
+`createTracedFetch({ fetch: myFetch })`.
+
+For manual spans use `withSpan(name, { kind: 'client', attributes, links }, fn)`.
+Links are W3C traceparent strings. `injectTraceparent(headers)` writes the
+current trace to a string record. To follow the trace sampling decision
+for logs, set `PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE=true`. See the
+[request tracing guide](../docs/guide/request-tracing.md).
+
 ### W3C trace propagation
 
 ```typescript

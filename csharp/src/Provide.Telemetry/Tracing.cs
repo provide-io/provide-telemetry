@@ -4,6 +4,21 @@
 
 namespace Provide.Telemetry;
 
+public enum SpanKind
+{
+    Internal,
+    Server,
+    Client,
+}
+
+public sealed class SpanOptions
+{
+    public SpanKind Kind { get; init; }
+    public IReadOnlyDictionary<string, object?>? Attributes { get; init; }
+    /// <summary>W3C traceparent values to link to this span, independent of its parent.</summary>
+    public IReadOnlyList<string> Links { get; init; } = [];
+}
+
 public interface ISpan : IDisposable
 {
     void SetAttribute(string key, object? value);
@@ -16,6 +31,18 @@ public interface ISpan : IDisposable
 public interface ITracer
 {
     ISpan StartSpan(string name);
+
+    // Existing third-party tracers can still participate without implementing
+    // the options overload.
+    ISpan StartSpan(string name, SpanOptions options)
+    {
+        var span = StartSpan(name);
+        if (options.Attributes is not null)
+        {
+            foreach (var (key, value) in options.Attributes) span.SetAttribute(key, value);
+        }
+        return span;
+    }
 }
 
 /// <summary>Span used when no backend tracer is installed, and for dropped spans.</summary>
@@ -80,7 +107,8 @@ public sealed class NoOpTracer : ITracer
 
         // Identifiers first, so the scope that will restore the caller's context
         // is opened with the values this span is about to publish.
-        var traceId = NoOpSpan.NewId(32);
+        var traceId = Context.GetTraceContext().TraceId;
+        if (!Propagation.ValidId(traceId, 32)) traceId = NoOpSpan.NewId(32);
         var spanId = NoOpSpan.NewId(16);
         var scope = Context.PushTraceContext(traceId, spanId);
         Health.RecordEmitted(Signals.Traces);
@@ -124,6 +152,34 @@ public static class Tracing
         ArgumentNullException.ThrowIfNull(func);
         using var span = GetTracer().StartSpan(name);
         return func();
+    }
+
+    public static void Trace(string name, SpanOptions options, Action<ISpan> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        using var span = GetTracer().StartSpan(name, options);
+        action(span);
+    }
+
+    public static T Trace<T>(string name, SpanOptions options, Func<ISpan, T> func)
+    {
+        ArgumentNullException.ThrowIfNull(func);
+        using var span = GetTracer().StartSpan(name, options);
+        return func(span);
+    }
+
+    public static async Task TraceAsync(string name, SpanOptions options, Func<ISpan, Task> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        using var span = GetTracer().StartSpan(name, options);
+        await action(span).ConfigureAwait(false);
+    }
+
+    public static async Task<T> TraceAsync<T>(string name, SpanOptions options, Func<ISpan, Task<T>> func)
+    {
+        ArgumentNullException.ThrowIfNull(func);
+        using var span = GetTracer().StartSpan(name, options);
+        return await func(span).ConfigureAwait(false);
     }
 
     public static (string TraceId, string SpanId) GetTraceContext() => Context.GetTraceContext();

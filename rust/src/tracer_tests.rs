@@ -3,6 +3,7 @@
 // SPDX-Comment: Part of provide-telemetry.
 //
 use super::*;
+use crate::release;
 use rstest::rstest;
 use std::collections::BTreeMap;
 
@@ -167,16 +168,5 @@ fn tracer_test_active_trace_drop_without_ticket_is_a_noop() {
     let _guard = acquire_test_state_lock();
     reset_telemetry_state();
 
-    let active = ActiveTrace {
-        ticket: None,
-        noop_span: None,
-        #[cfg(feature = "otel")]
-        otel_span: None,
-    };
-
-    drop(active);
+    drop(ActiveTrace::passthrough(current_bindings()));
 }
-// SPDX-FileCopyrightText: Copyright (C) 2026 provide.io llc
-// SPDX-License-Identifier: Apache-2.0
-// SPDX-Comment: Part of provide-telemetry.
-//

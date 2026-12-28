@@ -119,6 +119,8 @@ pub(super) fn validate_optional_endpoint(
     match endpoint {
         Some(endpoint) => {
             validate_endpoint(endpoint)?;
+            #[cfg(not(feature = "otel"))]
+            super::tls::refuse_https(endpoint)?;
             Ok(Some(endpoint.clone()))
         }
         None => Ok(None),
@@ -293,8 +295,8 @@ mod tests {
             "https://otel.example.com:4317/v1/metrics",
             // The portless form is the regression: the empty-port scan used to
             // read the userinfo colon as a port separator.
-            "https://user:pw@collector.example/v1/logs",
-            "https://user:pw@collector.example:4318/v1/logs",
+            "https://user:pw@collector.example/v1/logs", // pragma: allowlist secret
+            "https://user:pw@collector.example:4318/v1/logs", // pragma: allowlist secret
         ];
         for ep in valid {
             assert!(

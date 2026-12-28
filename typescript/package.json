@@ -1,6 +1,6 @@
 {
   "name": "@provide-io/telemetry",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "Structured logging, OTEL traces/metrics for TypeScript (Node.js and browsers) — parity with provide.telemetry Python package",
   "license": "Apache-2.0",
   "author": "provide.io llc",
@@ -31,6 +31,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./express": {
+      "types": "./dist/express.d.ts",
+      "import": "./dist/express.js"
     },
     "./otel": {
       "types": "./dist/otel.d.ts",

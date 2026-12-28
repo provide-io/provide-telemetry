@@ -30,6 +30,7 @@ Signal = str
 class SamplingPolicy:
     default_rate: float = 1.0
     overrides: dict[str, float] = field(default_factory=dict)
+    follow_trace: bool = False
 
 
 _lock = threading.Lock()
@@ -60,6 +61,7 @@ def set_sampling_policy(signal: Signal, policy: SamplingPolicy) -> None:
     sig = _validate_signal(signal)
     normalized = SamplingPolicy(
         default_rate=_normalize_rate(policy.default_rate),
+        follow_trace=policy.follow_trace,
         overrides={k: _normalize_rate(v) for k, v in policy.overrides.items()},
     )
     with _lock:
@@ -70,7 +72,9 @@ def get_sampling_policy(signal: Signal) -> SamplingPolicy:
     sig = _validate_signal(signal)
     with _lock:
         stored = _policies[sig]
-        return SamplingPolicy(default_rate=stored.default_rate, overrides=dict(stored.overrides))
+        return SamplingPolicy(
+            default_rate=stored.default_rate, overrides=dict(stored.overrides), follow_trace=stored.follow_trace
+        )
 
 
 def should_sample(signal: Signal, key: str | None = None) -> bool:
@@ -88,6 +92,14 @@ def _should_sample_unchecked(sig: Signal, key: str | None = None) -> bool:
         policy = _policies.get(sig)
     if policy is None:  # pragma: no cover — _validate_signal guards this path
         return True
+    if sig == "logs" and policy.follow_trace:
+        from provide.telemetry.propagation import _trace_sampled
+
+        decision = _trace_sampled()
+        if decision is not None:
+            if not decision:
+                increment_dropped(sig)
+            return decision
     rate = policy.default_rate
     if key is not None and key in policy.overrides:
         rate = policy.overrides[key]

@@ -14,7 +14,7 @@ use crate::consent::{load_consent_from_env, should_allow};
 use crate::context::get_context;
 use crate::health::{increment_dropped, increment_emitted, record_export_failure};
 use crate::runtime::get_runtime_config;
-use crate::sampling::{set_sampling_policy, should_sample, SamplingPolicy, Signal};
+use crate::sampling::{set_sampling_policy, SamplingPolicy, Signal};
 use crate::tracer::get_trace_context;
 
 mod emit;
@@ -42,13 +42,14 @@ use stages::{
     close_refused, pipeline_stage, STAGE_BACKPRESSURE, STAGE_CONSENT, STAGE_HEALTH, STAGE_RELEASE,
     STAGE_SAMPLING,
 };
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 pub(crate) use stages::{pipeline_stage as report_pipeline_stage, STAGE_BACKEND};
 
 /// Normalise a caller-supplied level string to its canonical spelling.
 fn canonical_level(level: &str) -> &'static str {
     parse_level(level, LogSeverity::Info).name()
 }
+pub(crate) use processors::hardening_policy;
 use processors::process_event;
 
 #[inline(always)]
@@ -122,6 +123,11 @@ fn apply_lazy_logger_policies_from_env() {
     // whenever no sampling rate is set. Once setup has run this whole helper is
     // skipped, so a level set programmatically after setup stays put.
     load_consent_from_env();
+    if let Ok(raw) = std::env::var(crate::config::FOLLOW_TRACE_ENV) {
+        crate::sampling::set_logs_follow_trace(
+            crate::config::parse_follow_trace(Some(&raw)).unwrap_or(false),
+        );
+    }
     if std::env::var_os("PROVIDE_SAMPLING_LOGS_RATE").is_none() {
         return;
     }
@@ -205,7 +211,7 @@ fn acquire_log_ticket(level: &str, target: &str, sample_key: Option<&str>) -> Op
         return None;
     }
     pipeline_stage(STAGE_SAMPLING);
-    if !should_sample(Signal::Logs, sample_key).unwrap_or(true) {
+    if !crate::sampling::sample_log(sample_key) {
         close_refused();
         return None;
     }

@@ -2,6 +2,8 @@ name: 🟣 CI — C#
 
 on:
   push:
+    # Release tags are handled by release.yml.
+    branches: ["**"]
     paths:
       - "csharp/**"
       - "global.json"

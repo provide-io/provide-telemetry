@@ -22,7 +22,8 @@ public class ScopedContextTests
         await Task.Yield();
 
         var inner = ProvideTelemetry.GetTracer("scoped").StartSpan("inner");
-        Assert.NotEqual(outerId, Context.GetTraceContext().TraceId);
+        Assert.Equal(outerId, Context.GetTraceContext().TraceId);
+        Assert.NotEqual(outer.SpanId, Context.GetTraceContext().SpanId);
 
         inner.Dispose();
         // Disposing twice must not unwind a second level: the outer span still
@@ -30,6 +31,7 @@ public class ScopedContextTests
         inner.Dispose();
 
         Assert.Equal(outerId, Context.GetTraceContext().TraceId);
+        Assert.Equal(outer.SpanId, Context.GetTraceContext().SpanId);
     }
 
     [Fact]
@@ -40,9 +42,11 @@ public class ScopedContextTests
         ProvideTelemetry.SetTraceContext("0af7651916cd43dd8448eb211c80319c", "b7ad6b7169203331");
         using (ProvideTelemetry.GetTracer("scoped").StartSpan("child"))
         {
-            Assert.NotEqual("0af7651916cd43dd8448eb211c80319c", Context.GetTraceContext().TraceId);
+            Assert.Equal("0af7651916cd43dd8448eb211c80319c", Context.GetTraceContext().TraceId);
+            Assert.NotEqual("b7ad6b7169203331", Context.GetTraceContext().SpanId);
         }
         Assert.Equal("0af7651916cd43dd8448eb211c80319c", Context.GetTraceContext().TraceId);
+        Assert.Equal("b7ad6b7169203331", Context.GetTraceContext().SpanId);
     }
 
     [Fact]
@@ -50,16 +54,16 @@ public class ScopedContextTests
     {
         var tracer = ProvideTelemetry.GetTracer("scoped");
         using var a = tracer.StartSpan("a");
-        var idA = Context.GetTraceContext().TraceId;
+        var idA = Context.GetTraceContext().SpanId;
         var b = tracer.StartSpan("b");
-        var idB = Context.GetTraceContext().TraceId;
+        var idB = Context.GetTraceContext().SpanId;
         var c = tracer.StartSpan("c");
 
-        Assert.NotEqual(idB, Context.GetTraceContext().TraceId);
+        Assert.NotEqual(idB, Context.GetTraceContext().SpanId);
         c.Dispose();
-        Assert.Equal(idB, Context.GetTraceContext().TraceId);
+        Assert.Equal(idB, Context.GetTraceContext().SpanId);
         b.Dispose();
-        Assert.Equal(idA, Context.GetTraceContext().TraceId);
+        Assert.Equal(idA, Context.GetTraceContext().SpanId);
     }
 
     [Fact]

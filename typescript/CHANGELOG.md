@@ -16,6 +16,19 @@ Two things to know when reading it:
 
 ## [Unreleased]
 
+### Added
+
+- Express `telemetryMiddleware` and `createTracedFetch` propagate W3C context
+  and measure HTTP server and client durations in seconds. Set
+  `trustIncomingTrace: false` on public endpoints to ignore external trace context.
+- `injectTraceparent`, `withSpan` with kind, attributes and links, and opt-in
+  log sampling via `PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE`.
+
+### Fixed
+
+- ESM builds now honor a remote W3C parent without a global propagator.
+  Nested spans use their active local parent.
+
 ## [0.12.0] — 2026-12-26
 
 ### Breaking

@@ -30,7 +30,7 @@ R = TypeVar("R")
 
 
 @contextmanager
-def _open_span(name: str, scope: str | None = None) -> Generator[Any]:
+def _open_span(name: str, scope: str | None = None, **options: object) -> Generator[Any]:
     """Run the shared span lifecycle, yielding the active span.
 
     When consent, sampling, or backpressure denies the span, yields a
@@ -66,7 +66,7 @@ def _open_span(name: str, scope: str | None = None) -> Generator[Any]:
     prev_trace = get_trace_id()
     prev_span = get_span_id()
     try:
-        with get_tracer(scope).start_as_current_span(name) as sp:
+        with get_tracer(scope).start_as_current_span(name, **options) as sp:
             _sync_otel_trace_context()
             yield sp
     finally:

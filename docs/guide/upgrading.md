@@ -5,6 +5,24 @@ function signature. Code that compiles against the new version can still
 behave differently, so read the entries between your old version and the new
 one. [CHANGELOG.md](../../CHANGELOG.md) has the full detail for each release.
 
+## To 0.13
+
+- **Check your trust boundary.** Go, Rust and C# spans now join a bound
+  incoming trace. A parent-based sampler follows the caller's decision,
+  including an unsampled flag. At public endpoints, use the
+  [server option for your SDK](request-tracing.md#where-to-trust-a-caller)
+  to ignore incoming trace context and baggage.
+- **Check dashboards and span counts.** Python's existing ASGI middleware
+  now starts HTTP server spans by default. All five SDKs can report
+  `http.server.request.duration` and `http.client.request.duration` in
+  seconds. Leave `auto_slo` enabled if you use the older millisecond series.
+  Check for existing auto-instrumentation before adding a client wrapper.
+- **Choose how to sample logs.** Sampling remains independent by default.
+  Set `PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE=true` only if you want the trace's
+  sampled flag to control log sampling, including error logs.
+- Span links and the new client wrappers are opt-in. No new framework is
+  required for an existing installation.
+
 ## To 0.12
 
 No public API was removed or changed. What to check:

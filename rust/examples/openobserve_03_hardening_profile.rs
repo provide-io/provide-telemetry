@@ -3,18 +3,18 @@
 // SPDX-Comment: Part of provide-telemetry.
 //
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 use provide_telemetry::{
     get_health_snapshot, register_cardinality_limit, register_pii_rule, set_exporter_policy,
     set_queue_policy, set_sampling_policy, CardinalityLimit, ExporterPolicy, PIIMode, PIIRule,
     QueuePolicy, SamplingPolicy, Signal,
 };
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[path = "support/openobserve_shared.rs"]
 mod openobserve_shared;
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 fn main() {
     let result = (|| -> Result<(), String> {
         let base_url = openobserve_shared::require_env("OPENOBSERVE_URL")?;
@@ -118,7 +118,7 @@ fn main() {
     }
 }
 
-#[cfg(not(feature = "otel"))]
+#[cfg(not(feature = "otel-plain-http"))]
 fn main() {
     eprintln!("openobserve_03_hardening_profile requires --features otel");
     std::process::exit(1);

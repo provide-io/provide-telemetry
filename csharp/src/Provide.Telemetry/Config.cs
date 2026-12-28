@@ -123,6 +123,7 @@ public sealed class SchemaConfig
 public sealed class SamplingConfig
 {
     public double LogsRate { get; set; } = 1.0;
+    public bool LogsFollowTrace { get; set; }
     public double TracesRate { get; set; } = 1.0;
     public double MetricsRate { get; set; } = 1.0;
 }
@@ -263,6 +264,7 @@ public sealed class TelemetryConfig
             Sampling = new SamplingConfig
             {
                 LogsRate = Sampling.LogsRate,
+                LogsFollowTrace = Sampling.LogsFollowTrace,
                 TracesRate = Sampling.TracesRate,
                 MetricsRate = Sampling.MetricsRate,
             },

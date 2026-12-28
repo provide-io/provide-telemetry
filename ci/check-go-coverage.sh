@@ -8,7 +8,7 @@
 #
 # Lifted out of ci-go.yml when the test job gained a Windows leg: the gate now
 # runs on two operating systems and in two jobs, and a `run:` block longer than
-# three lines belongs in a script (CLAUDE.md). The workflow selects `shell:
+# three lines belongs in a script (AGENTS.md). The workflow selects `shell:
 # bash` so the Windows runner executes this through Git Bash, exactly as Linux
 # does.
 #

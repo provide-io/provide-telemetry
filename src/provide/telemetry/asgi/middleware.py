@@ -11,11 +11,23 @@ import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from typing import Any
 
+from provide.telemetry import _otel
+from provide.telemetry._http import Response, local_span_active, request_span
 from provide.telemetry.cardinality import register_cardinality_limit
 from provide.telemetry.headers import get_header
-from provide.telemetry.logger.context import bind_context, bind_session_context, reset_context, save_context
+from provide.telemetry.logger.context import (
+    _http_request,
+    _without_headers,
+    bind_context,
+    bind_session_context,
+    get_context,
+    reset_context,
+    restore_context,
+    save_context,
+)
 from provide.telemetry.logger.core import get_logger
 from provide.telemetry.propagation import (
     bind_propagation_context,
@@ -25,6 +37,8 @@ from provide.telemetry.propagation import (
 )
 from provide.telemetry.schema.events import event_name
 from provide.telemetry.slo import record_red_metrics
+from provide.telemetry.tracing.context import set_trace_context
+from provide.telemetry.tracing.provider import _sync_otel_trace_context
 
 Scope = dict[str, Any]
 Receive = Callable[[], Awaitable[dict[str, Any]]]
@@ -36,9 +50,11 @@ class TelemetryMiddleware:
         self,
         app: Callable[[Scope, Receive, Send], Awaitable[None]],
         *,
+        trust_incoming_trace: bool = True,
         auto_slo: bool = False,  # pragma: no mutate — default sentinel; all call sites pass explicitly
     ) -> None:
         self.app = app
+        self.trust_incoming_trace = trust_incoming_trace
         self.auto_slo = auto_slo
         self._logger = get_logger("provide.asgi") if auto_slo else None
         if auto_slo:
@@ -49,7 +65,12 @@ class TelemetryMiddleware:
             await self.app(scope, receive, send)
             return
 
-        w3c_context = extract_w3c_context(scope)
+        http = scope["type"] == "http"
+        covered = http and local_span_active()
+        w3c_context = extract_w3c_context(scope if self.trust_incoming_trace else {})
+        if covered:
+            # Preserve the already-active server span, including its parentage.
+            w3c_context = replace(w3c_context, traceparent=None, tracestate=None, trace_id=None, span_id=None)
         request_id = _extract_header(scope, b"x-request-id") or uuid.uuid4().hex
         session_id = _extract_header(scope, b"x-session-id")
         # Also check W3C baggage for session_id propagation — through the
@@ -60,10 +81,43 @@ class TelemetryMiddleware:
         if session_id is None and w3c_context.baggage is not None:
             session_id = parse_baggage(w3c_context.baggage).get("session_id") or None
         ctx_token = save_context()
+        marker = _http_request.set(http)
+        if http:
+            fields = _without_headers(get_context())
+            fields.pop("session_id", None)
+            restore_context(fields)
         bind_context(request_id=request_id)
         if session_id is not None:
             bind_session_context(session_id)
         bind_propagation_context(w3c_context)
+        reset_parent = None
+        try:
+            if covered:
+                _sync_otel_trace_context()
+            elif http and not w3c_context.traceparent:
+                set_trace_context(None, None)
+                # A host may have already extracted an untrusted remote
+                # parent. Attach an empty W3C context for this request only.
+                reset_parent = _otel.attach_w3c_context("", None)
+            if http and not covered:
+                with request_span(
+                    scope.get("method", ""),
+                    server=True,
+                    **{"url.scheme": scope.get("scheme", "http"), "url.path": scope.get("path", "")},
+                ) as response:
+                    try:
+                        await self._dispatch(scope, receive, send, response)
+                    finally:
+                        response.route = _route_template(scope)
+            else:
+                await self._dispatch(scope, receive, send, None)
+        finally:
+            _otel.detach_w3c_context(reset_parent)
+            clear_propagation_context()
+            _http_request.reset(marker)
+            reset_context(ctx_token)
+
+    async def _dispatch(self, scope: Scope, receive: Receive, send: Send, response: Response | None) -> None:
         status_code = 500
         started = time.perf_counter()
 
@@ -73,6 +127,8 @@ class TelemetryMiddleware:
                 status = message.get("status")
                 if isinstance(status, int):
                     status_code = status
+                    if response is not None:
+                        response.status = status
             elif message.get("type") == "websocket.accept":
                 status_code = 101
             elif message.get("type") == "websocket.close":
@@ -82,7 +138,7 @@ class TelemetryMiddleware:
             await send(message)
 
         try:
-            await self.app(scope, receive, _wrapped_send if self.auto_slo else send)
+            await self.app(scope, receive, _wrapped_send if self.auto_slo or response is not None else send)
         except Exception as exc:
             if self.auto_slo and self._logger is not None:
                 # The entry guard checked "type" at request start, but the ASGI
@@ -104,8 +160,20 @@ class TelemetryMiddleware:
                 route = _resolve_route(scope)
                 method = str(scope.get("method", "UNKNOWN")) if scope.get("type") == "http" else "WS"
                 record_red_metrics(route=route, method=method, status_code=status_code, duration_ms=duration_ms)
-            clear_propagation_context()
-            reset_context(ctx_token)
+
+
+def _route_template(scope: Scope) -> str | None:
+    route = scope.get("route")
+    path = getattr(route, "path", None)
+    if isinstance(path, str):
+        return path
+    # Starlette exposes the endpoint and router. A single endpoint can
+    # serve several templates, so check the match as well.
+    if "endpoint" in scope:
+        for candidate in getattr(scope.get("router"), "routes", ()):
+            if getattr(candidate, "endpoint", None) is scope["endpoint"] and candidate.matches(scope)[0].value == 2:
+                return str(candidate.path)
+    return None
 
 
 _DYNAMIC_SEGMENT = re.compile(

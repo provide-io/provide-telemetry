@@ -4,6 +4,7 @@
 //
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use crate::errors::TelemetryError;
@@ -91,7 +92,28 @@ pub fn should_sample(signal: Signal, key: Option<&str>) -> Result<bool, Telemetr
     Ok(keep)
 }
 
+static LOGS_FOLLOW_TRACE: AtomicBool = AtomicBool::new(false);
+
+/// Follow a valid live or bound W3C trace's sampled bit for log admission.
+/// Setup and environment reload read PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE.
+pub fn set_logs_follow_trace(enabled: bool) {
+    LOGS_FOLLOW_TRACE.store(enabled, Ordering::Relaxed);
+}
+
+pub(crate) fn sample_log(key: Option<&str>) -> bool {
+    if LOGS_FOLLOW_TRACE.load(Ordering::Relaxed) {
+        if let Some(sampled) = crate::propagation::sampled_decision() {
+            if !sampled {
+                increment_dropped(Signal::Logs, 1);
+            }
+            return sampled;
+        }
+    }
+    should_sample(Signal::Logs, key).unwrap_or(true)
+}
+
 pub fn _reset_sampling_for_tests() {
+    set_logs_follow_trace(false);
     *crate::_lock::lock(policies()) = BTreeMap::from([
         (Signal::Logs, SamplingPolicy::default()),
         (Signal::Traces, SamplingPolicy::default()),

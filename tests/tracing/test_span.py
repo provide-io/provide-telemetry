@@ -272,3 +272,46 @@ def test_record_exception_invokes_span_hooks() -> None:
     exc = ValueError("noted")
     record_exception(sp, exc)
     assert sp.recorded == [exc]
+
+
+async def test_http_chain_real_provider(captured_spans: Any) -> None:
+    from unittest.mock import AsyncMock
+
+    import httpx
+
+    from provide.telemetry import linked_span
+    from provide.telemetry.asgi.middleware import TelemetryMiddleware
+    from provide.telemetry.httpx import AsyncTelemetryTransport
+
+    parent = f"00-{'a' * 32}-{'b' * 16}-01"
+    link = f"00-{'c' * 32}-{'d' * 16}-00"
+    forwarded: dict[str, str] = {}
+
+    async def handle(request: httpx.Request) -> httpx.Response:
+        forwarded.update(request.headers)
+        return httpx.Response(404)
+
+    async def app(scope: dict[str, Any], receive: Any, send: Any) -> None:
+        scope["route"] = SimpleNamespace(path="/order/{id}")
+        async with AsyncTelemetryTransport(httpx.MockTransport(handle)) as transport:
+            await transport.handle_async_request(httpx.Request("GET", "https://user:pw@shop.example/?key=secret"))
+        with linked_span("join", [link]):
+            pass
+        await send({"type": "http.response.start", "status": 200})
+
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/order/42",
+        "headers": [("traceparent", parent), ("tracestate", "vendor=a")],
+    }
+    await TelemetryMiddleware(app)(scope, AsyncMock(), AsyncMock())
+    client, batch, server = captured_spans.get_finished_spans()
+    assert server.name == "GET /order/{id}" and server.kind.name == "SERVER"
+    assert server.parent.is_remote and server.parent.span_id == int("b" * 16, 16)
+    assert client.parent.span_id == batch.parent.span_id == server.context.span_id
+    assert client.kind.name == "CLIENT" and client.status.status_code.name == "ERROR"
+    assert client.attributes["url.full"] == "https://shop.example/"
+    assert batch.links[0].context.trace_id == int("c" * 32, 16)
+    assert forwarded["traceparent"] == f"00-{'a' * 32}-{client.context.span_id:016x}-01"
+    assert forwarded["tracestate"] == "vendor=a"

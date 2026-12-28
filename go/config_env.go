@@ -193,7 +193,10 @@ func applySamplingEnv(cfg *TelemetryConfig, env func(string) string) error {
 		}
 		cfg.Sampling.MetricsRate = f
 	}
-	return nil
+	const follow = "PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE"
+	var err error
+	cfg.Sampling.LogsFollowTrace, err = parseEnvBool(env(follow), false, follow)
+	return err
 }
 
 // applyBackpressureEnv reads backpressure maxsize env vars into cfg.

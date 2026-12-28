@@ -150,11 +150,12 @@ type SchemaConfig struct {
 	RequiredKeys    []string
 }
 
-// SamplingConfig holds per-signal sampling rates.
+// SamplingConfig holds per-signal sampling rates and log correlation policy.
 type SamplingConfig struct {
-	LogsRate    float64 // default 1.0
-	TracesRate  float64 // default 1.0
-	MetricsRate float64 // default 1.0
+	LogsRate        float64 // default 1.0
+	TracesRate      float64 // default 1.0
+	MetricsRate     float64 // default 1.0
+	LogsFollowTrace bool    // use the current trace's sampled flag when known
 }
 
 // BackpressureConfig holds bounded queue configuration.

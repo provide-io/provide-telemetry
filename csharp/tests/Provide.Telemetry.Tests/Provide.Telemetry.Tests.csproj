@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Provide.Telemetry.OpenTelemetry\Provide.Telemetry.OpenTelemetry.csproj" />
+    <ProjectReference Include="..\..\src\Provide.Telemetry.AspNetCore\Provide.Telemetry.AspNetCore.csproj" />
   </ItemGroup>
 
 </Project>

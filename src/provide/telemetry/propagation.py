@@ -96,16 +96,7 @@ def _parse_traceparent(value: str | None) -> tuple[str | None, str | None]:
         return (None, None)
     if version.lower() == "ff":
         return (None, None)
-    try:
-        int(version, 16)  # pragma: no mutate — hex-format validation; ValueError captured below covers invalid-hex path
-        int(
-            trace_id, 16
-        )  # pragma: no mutate — hex-format validation; ValueError captured below covers invalid-hex path
-        int(span_id, 16)  # pragma: no mutate — hex-format validation; ValueError captured below covers invalid-hex path
-        int(
-            trace_flags, 16
-        )  # pragma: no mutate — hex-format validation; ValueError captured below covers invalid-hex path
-    except ValueError:
+    if not _HEX_DIGITS.issuperset((version + trace_id + span_id + trace_flags).lower()):
         return (None, None)
     return (trace_id.lower(), span_id.lower())
 
@@ -217,6 +208,19 @@ def _is_injectable_id(value: str | None, length: int) -> bool:
     return all(c in _HEX_DIGITS for c in value)
 
 
+def _bound_flags(trace_id: str | None) -> str | None:
+    parent = get_context().get("traceparent")
+    if isinstance(parent, str) and trace_id and _parse_traceparent(parent)[0] == trace_id:
+        return parent.split("-")[3].lower()
+    return None
+
+
+def _trace_sampled() -> bool | None:
+    carrier: dict[str, str] = {}
+    flags = carrier["traceparent"].split("-")[3] if inject_w3c_context(carrier) else _bound_flags(get_trace_id())
+    return None if flags is None else bool(int(flags, 16) & 1)
+
+
 def inject_traceparent(headers: MutableMapping[str, str]) -> MutableMapping[str, str]:
     """Write the current trace context into ``headers`` for an outbound call.
 
@@ -229,16 +233,29 @@ def inject_traceparent(headers: MutableMapping[str, str]) -> MutableMapping[str,
 
         httpx.post(url, headers=inject_traceparent({"authorization": token}))
     """
-    if inject_w3c_context(headers):
-        return headers
-    trace_id = get_trace_id()
-    span_id = get_span_id()
-    if not _is_injectable_id(trace_id, _TRACE_ID_LENGTH) or not _is_injectable_id(span_id, _SPAN_ID_LENGTH):
-        return headers
-    headers["traceparent"] = f"00-{trace_id}-{span_id}-01"
-    tracestate = get_context().get("tracestate")
-    if isinstance(tracestate, str) and tracestate and _is_forwardable_tracestate(tracestate):
-        headers["tracestate"] = tracestate
+    carrier: dict[str, str] = {}
+    if not inject_w3c_context(carrier):
+        trace_id = get_trace_id()
+        span_id = get_span_id()
+        if not _is_injectable_id(trace_id, _TRACE_ID_LENGTH) or not _is_injectable_id(span_id, _SPAN_ID_LENGTH):
+            return headers
+        flags = _bound_flags(trace_id) or "01"
+        carrier["traceparent"] = f"00-{trace_id}-{span_id}-{flags}"
+        state = get_context().get("tracestate")
+        if isinstance(state, str):
+            carrier["tracestate"] = state
+    for key in list(headers):
+        if key.lower() in {"traceparent", "tracestate"}:
+            del headers[key]
+    state = carrier.pop("tracestate", None)
+    if (
+        state
+        and len(state) <= _MAX_HEADER_LENGTH
+        and state.count(",") < _MAX_TRACESTATE_PAIRS
+        and _is_forwardable_tracestate(state)
+    ):
+        headers["tracestate"] = state
+    headers.update(carrier)
     return headers
 
 

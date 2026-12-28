@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -72,7 +73,7 @@ def test_mutation_policy_changes_trigger_their_language_gate() -> None:
         )
 
 
-def test_the_windows_console_mutation_exclusion_keeps_its_justification() -> None:
+def test_platform_and_feature_mutation_exclusions_keep_their_justification() -> None:
     """An exclusion outlives the reason for it unless the two are asserted together.
 
     cargo-mutants parses the AST and does not honour cfg gates, so on the Linux
@@ -81,12 +82,18 @@ def test_the_windows_console_mutation_exclusion_keeps_its_justification() -> Non
     tests. The exclusion is legitimate and the reason is not obvious, which is
     the combination that rots.
 
-    Asserted with the file it names: an exclusion pointing at nothing is a gate
-    quietly narrowed.
+    The plain-HTTP TLS stub is similarly absent with all features enabled.
+    Both exclusions must name existing files and document why the gate cannot
+    exercise them.
     """
     config = (_REPO_ROOT / "rust" / ".cargo" / "mutants.toml").read_text(encoding="utf-8")
 
-    assert 'exclude_globs = ["src/logger/windows_console.rs"]' in config
+    assert set(tomllib.loads(config)["exclude_globs"]) == {
+        "src/logger/windows_console.rs",
+        "src/otel/tls_plain.rs",
+    }
+    assert "--features otel-plain-http" in config
+    assert (_REPO_ROOT / "rust" / "src" / "otel" / "tls_plain.rs").is_file()
     assert "cfg gates" in config, "the exclusion must say why cargo-mutants cannot judge that file"
     assert "no automated test exercises the interop" in config, (
         "the exclusion must admit what it is giving up, not merely take it"

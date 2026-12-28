@@ -52,6 +52,7 @@ public sealed class TelemetryRuntime
             LogFormat = cfg.Logging.Format,
             Sanitize = cfg.Logging.Sanitize,
             SamplingLogsRate = cfg.Sampling.LogsRate,
+            SamplingLogsFollowTrace = cfg.Sampling.LogsFollowTrace,
             SamplingTracesRate = cfg.Sampling.TracesRate,
             SamplingMetricsRate = cfg.Sampling.MetricsRate,
             StrictSchema = cfg.StrictSchema,

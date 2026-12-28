@@ -55,7 +55,7 @@ pub fn reset_telemetry_state() {
     _reset_otel_for_tests();
     // Restore the stranded-drain-worker budget. Sound even with workers still
     // pending: each decrements with a saturating subtraction on its way out.
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     crate::otel::_reset_abandoned_workers_for_tests();
     _reset_health_for_tests();
     crate::logger::reset_reserved_warnings_for_tests();

@@ -10,9 +10,9 @@ use serde_json::{json, Value};
 
 use provide_telemetry::testing::{acquire_test_state_lock, reset_telemetry_state};
 use provide_telemetry::{
-    compute_error_fingerprint, event, extract_w3c_context, get_sampling_policy, parse_baggage,
-    sanitize_payload, set_sampling_policy, set_strict_schema, should_sample, SamplingPolicy,
-    Signal,
+    bind_propagation_context, compute_error_fingerprint, event, extract_w3c_context,
+    get_sampling_policy, outgoing_propagation_context, parse_baggage, sanitize_payload,
+    set_sampling_policy, set_strict_schema, should_sample, SamplingPolicy, Signal,
 };
 
 // ---------------------------------------------------------------------------
@@ -307,6 +307,38 @@ proptest! {
         prop_assert!(ctx.trace_id.is_some(), "trace_id should be set for valid traceparent");
         prop_assert!(ctx.span_id.is_some(), "span_id should be set for valid traceparent");
         prop_assert!(ctx.traceparent.is_some(), "traceparent should be preserved");
+    }
+
+    #[test]
+    fn outgoing_headers_round_trip_through_extract(
+        tp in proptest::option::of(prop_oneof![valid_traceparent(), "\\PC{0,80}"]),
+        ts in proptest::option::of(prop_oneof!["[a-z][a-z0-9]{0,8}=[a-zA-Z0-9]{1,12}", "\\PC{0,80}"]),
+        bg in proptest::option::of(prop_oneof!["[a-z]{1,8}=[a-zA-Z0-9]{1,12}", "\\PC{0,80}"]),
+    ) {
+        let _guard = acquire_test_state_lock();
+        reset_telemetry_state();
+        let inbound = extract_w3c_context(tp.as_deref(), ts.as_deref(), bg.as_deref());
+        let _bound = bind_propagation_context(inbound.clone());
+
+        let outgoing = outgoing_propagation_context();
+
+        // What goes out is accepted unchanged by the next hop.
+        prop_assert_eq!(
+            &extract_w3c_context(
+                outgoing.traceparent.as_deref(),
+                outgoing.tracestate.as_deref(),
+                outgoing.baggage.as_deref(),
+            ),
+            &outgoing
+        );
+        // The trace and the parent span are the inbound ones.
+        prop_assert_eq!(&outgoing.trace_id, &inbound.trace_id);
+        prop_assert_eq!(&outgoing.span_id, &inbound.span_id);
+        if inbound.traceparent.is_some() {
+            prop_assert_eq!(&outgoing.tracestate, &inbound.tracestate);
+        } else {
+            prop_assert_eq!(&outgoing.tracestate, &None);
+        }
     }
 
     #[test]

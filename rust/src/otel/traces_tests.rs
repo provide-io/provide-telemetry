@@ -170,11 +170,13 @@ async fn install_with_unreachable_endpoint_succeeds_and_start_span_emits_real_id
     cfg.exporter.traces_fail_open = true;
     let resource = super::super::resource::build_resource(&cfg);
     install_tracer_provider(&cfg, resource).expect("install must succeed under fail_open");
-    let guard = start_span("test.span");
-    assert_eq!(guard.trace_id.len(), 32, "OTel trace_id is 16 bytes hex");
-    assert_eq!(guard.span_id.len(), 16, "OTel span_id is 8 bytes hex");
-    assert!(guard.trace_id.chars().all(|c| c.is_ascii_hexdigit()));
-    assert!(guard.span_id.chars().all(|c| c.is_ascii_hexdigit()));
+    let guard = start_span("test.span", SpanOptions::default(), &Bindings::default());
+    let trace_id = guard.span().span_context().trace_id().to_string();
+    let span_id = guard.span().span_context().span_id().to_string();
+    assert_eq!(trace_id.len(), 32, "OTel trace_id is 16 bytes hex");
+    assert_eq!(span_id.len(), 16, "OTel span_id is 8 bytes hex");
+    assert!(trace_id.chars().all(|c| c.is_ascii_hexdigit()));
+    assert!(span_id.chars().all(|c| c.is_ascii_hexdigit()));
     drop(guard);
     shutdown_tracer_provider(None);
 }
@@ -191,8 +193,8 @@ async fn install_with_sample_rate_zero_still_installs_provider() {
     let installed = install_tracer_provider(&cfg, resource).expect("rate-0 install must succeed");
     assert!(installed);
     assert!(tracer_provider_installed());
-    let guard = start_span("dropped.span");
-    assert_eq!(guard.trace_id.len(), 32);
+    let guard = start_span("dropped.span", SpanOptions::default(), &Bindings::default());
+    assert_eq!(guard.span().span_context().trace_id().to_string().len(), 32);
     drop(guard);
     shutdown_tracer_provider(None);
 }
@@ -277,7 +279,7 @@ fn dropping_otel_span_guard_ends_the_sdk_span() {
         .build();
     opentelemetry::global::set_tracer_provider(provider);
 
-    let guard = start_span("unit.span");
+    let guard = start_span("unit.span", SpanOptions::default(), &Bindings::default());
     drop(guard);
     assert_eq!(ended.load(Ordering::SeqCst), 1);
 

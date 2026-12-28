@@ -11,6 +11,8 @@ on:
       - "go/**"
       - ".github/workflows/ci-go-fuzz.yml"
   push:
+    # Release tags are handled by release.yml.
+    branches: ["**"]
     paths:
       - "go/fuzz_test.go"
       - "go/config_helpers.go"

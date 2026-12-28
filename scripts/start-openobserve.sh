@@ -39,10 +39,10 @@ OPENOBSERVE_URL="${OPENOBSERVE_URL:-http://localhost:5080/api/default}"
 
 # Resolve a directory to its physical, symlink-free absolute path.
 _physical_dir() {
-  CDPATH= cd -P -- "$1" && pwd -P
+  CDPATH="" cd -P -- "$1" && pwd -P
 }
 
-REPO_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+REPO_ROOT=$(CDPATH="" cd -- "$(dirname -- "$0")/.." && pwd)
 OPENOBSERVE_DATA_DIR="${OPENOBSERVE_DATA_DIR:-${REPO_ROOT}/.openobserve-data}"
 mkdir -p "${OPENOBSERVE_DATA_DIR}"
 OPENOBSERVE_DATA_DIR=$(_physical_dir "${OPENOBSERVE_DATA_DIR}")
@@ -51,7 +51,9 @@ OPENOBSERVE_DATA_DIR=$(_physical_dir "${OPENOBSERVE_DATA_DIR}")
 EXISTING=$(docker ps -q --filter "publish=5080")
 if [ -n "${EXISTING}" ]; then
   printf 'Stopping container(s) on port 5080...\n'
-  docker rm -f ${EXISTING} >/dev/null
+  printf '%s\n' "${EXISTING}" | while IFS= read -r container; do
+    docker rm -f "${container}" >/dev/null || exit 1
+  done || exit 1
 fi
 # Remove any stopped openobserve-dev container.
 if docker inspect openobserve-dev >/dev/null 2>&1; then
@@ -65,7 +67,7 @@ docker run --detach \
   -p 5080:5080 \
   -e ZO_ROOT_USER_EMAIL="${OPENOBSERVE_USER}" \
   -e ZO_ROOT_USER_PASSWORD="${OPENOBSERVE_PASSWORD}" \
-  openobserve/openobserve:v0.91.1 || exit 1
+  openobserve/openobserve:v1.3.0 || exit 1
 
 # Wait until the HTTP server actually answers, so callers know it's ready (not
 # just "Created"). OpenObserve boots in ~2-5s; give it up to ~30s.

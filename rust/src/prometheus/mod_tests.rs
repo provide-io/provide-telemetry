@@ -367,6 +367,8 @@ fn runtime_series_are_served_on_request_by_a_ready_endpoint_only() {
 
 #[test]
 fn a_family_already_served_is_left_out() {
+    // Other SDK tests reset the global duplicate registry under this lock.
+    let _guard = acquire_test_state_lock();
     let family = |name: &str, value| {
         let mut family = Family::new(name, PromType::Gauge, "");
         family.push(Vec::new(), value);

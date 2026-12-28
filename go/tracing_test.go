@@ -273,3 +273,69 @@ func TestGetTracer_ReturnsDefaultTracer(t *testing.T) {
 		t.Error("GetTracer did not return the updated tracer")
 	}
 }
+
+func TestNoopTraceKeepsBoundTraceID(t *testing.T) {
+	parent := BindPropagationContext(context.Background(), PropagationContext{Traceparent: validTraceparent()})
+	if err := Trace(parent, "child", func(ctx context.Context) error {
+		traceID, spanID := GetTraceContext(ctx)
+		if traceID != _validTraceID || !_isValidSpanID(spanID) || spanID == _validSpanID {
+			t.Fatalf("invalid child context %s/%s", traceID, spanID)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if tid, sid := GetTraceContext(parent); tid != _validTraceID || sid != _validSpanID {
+		t.Errorf("expected remote context unchanged, got %s/%s", tid, sid)
+	}
+}
+
+type optionsTestTracer struct {
+	opts SpanOptions
+}
+
+func (tr *optionsTestTracer) Start(ctx context.Context, name string) (context.Context, Span) {
+	return (&_noopTracer{}).Start(ctx, name)
+}
+
+func (tr *optionsTestTracer) StartWithOptions(ctx context.Context, name string, opts SpanOptions) (context.Context, Span) {
+	tr.opts = opts
+	return tr.Start(ctx, name)
+}
+
+func TestTraceWithOptionsAndGates(t *testing.T) {
+	resetSetupState(t)
+	t.Cleanup(func() { resetSetupState(t) })
+	ctx := context.Background()
+	opts := SpanOptions{Kind: SpanKindClient, Attributes: map[string]any{"test": 42}}
+	tracer := &optionsTestTracer{}
+	for _, tr := range []Tracer{&_noopTracer{}, tracer} {
+		SetDefaultTracer(tr)
+		called := false
+		if err := TraceWithOptions(ctx, "allowed", opts, func(ctx context.Context, span Span) error {
+			called = true
+			tid, sid := GetTraceContext(ctx)
+			if span == nil || span.TraceID() != tid || span.SpanID() != sid {
+				t.Error("missing span or wrong IDs")
+			}
+			return nil
+		}); err != nil || !called {
+			t.Fatalf("callback=%v err=%v", called, err)
+		}
+	}
+	if tracer.opts.Kind != SpanKindClient || tracer.opts.Attributes["test"] != 42 {
+		t.Fatalf("lost options: %+v", tracer.opts)
+	}
+	SetQueuePolicy(QueuePolicy{TracesMaxSize: 1})
+	ticket := TryAcquire(signalTraces)
+	defer Release(ticket)
+	want := errors.New("still called")
+	if err := TraceWithOptions(ctx, "refused", opts, func(child context.Context, span Span) error {
+		if child != ctx || span != nil {
+			t.Error("refused span changed the context")
+		}
+		return want
+	}); err != want {
+		t.Fatalf("lost error %v", err)
+	}
+}

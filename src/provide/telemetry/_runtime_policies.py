@@ -56,7 +56,8 @@ def rolled_back_on_failure() -> Generator[None]:
 def apply_policies(snapshot: TelemetryConfig) -> None:
     """Push hot policy values from a config snapshot to signal subsystems. Lock-free."""
     set_sampling_policy(
-        "logs", SamplingPolicy(default_rate=snapshot.sampling.logs_rate)
+        "logs",
+        SamplingPolicy(default_rate=snapshot.sampling.logs_rate, follow_trace=snapshot.sampling.logs_follow_trace),
     )  # pragma: no mutate — signal name string is the API contract; pinned across reloads
     set_sampling_policy(
         "traces",

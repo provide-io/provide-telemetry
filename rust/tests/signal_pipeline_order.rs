@@ -107,7 +107,7 @@ fn every_fixture_case_is_exercised() {
         "queue_rejection",
         "local_only_success",
     ];
-    if cfg!(feature = "otel") {
+    if cfg!(feature = "otel-plain-http") {
         ran.extend(["backend_success", "backend_failure"]);
     } else {
         return;
@@ -300,7 +300,7 @@ fn queue_rejection_matches_the_fixture_and_leaks_no_capacity() {
     reset_telemetry_state();
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 mod backend {
     use super::*;
     use std::io::{Read, Write};

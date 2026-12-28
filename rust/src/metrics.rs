@@ -15,7 +15,7 @@ use crate::sampling::{should_sample, Signal};
 
 static METRICS_INITIALIZED: AtomicBool = AtomicBool::new(false);
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 fn maybe_record_counter_add(
     meta: crate::otel::metrics::InstrumentMeta<'_>,
     value: f64,
@@ -27,7 +27,7 @@ fn maybe_record_counter_add(
     crate::otel::metrics::record_counter_add(meta, value, attributes);
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 fn maybe_record_gauge_set(
     meta: crate::otel::metrics::InstrumentMeta<'_>,
     value: f64,
@@ -39,14 +39,14 @@ fn maybe_record_gauge_set(
     crate::otel::metrics::record_gauge_set(meta, value, attributes);
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 fn maybe_record_histogram(
     meta: crate::otel::metrics::InstrumentMeta<'_>,
     boundaries: &[f64],
     value: f64,
     attributes: Option<&BTreeMap<String, String>>,
 ) {
-    if !crate::otel::metrics::meter_provider_installed() {
+    if !crate::otel::metrics_provider_effective() {
         return;
     }
     crate::otel::metrics::record_histogram(meta, boundaries, value, attributes);
@@ -71,15 +71,15 @@ struct CounterState {
 #[derive(Clone, Debug)]
 pub struct Counter {
     name: String,
-    #[cfg_attr(not(feature = "otel"), allow(dead_code))]
+    #[cfg_attr(not(feature = "otel-plain-http"), allow(dead_code))]
     description: Option<String>,
-    #[cfg_attr(not(feature = "otel"), allow(dead_code))]
+    #[cfg_attr(not(feature = "otel-plain-http"), allow(dead_code))]
     unit: Option<String>,
     state: Arc<Mutex<CounterState>>,
 }
 
 impl Counter {
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     fn otel_meta(&self) -> crate::otel::metrics::InstrumentMeta<'_> {
         crate::otel::metrics::InstrumentMeta {
             name: &self.name,
@@ -104,11 +104,11 @@ impl Counter {
         }
         let ticket = acquired.expect("metrics ticket must exist after none guard");
         crate::_lock::lock(&self.state).value += value;
-        #[cfg(feature = "otel")]
+        #[cfg(feature = "otel-plain-http")]
         {
             maybe_record_counter_add(self.otel_meta(), value, attributes.as_ref());
         }
-        #[cfg(not(feature = "otel"))]
+        #[cfg(not(feature = "otel-plain-http"))]
         let _ = &attributes;
         increment_emitted(Signal::Metrics, 1);
         release(ticket);
@@ -127,15 +127,15 @@ struct GaugeState {
 #[derive(Clone, Debug)]
 pub struct Gauge {
     name: String,
-    #[cfg_attr(not(feature = "otel"), allow(dead_code))]
+    #[cfg_attr(not(feature = "otel-plain-http"), allow(dead_code))]
     description: Option<String>,
-    #[cfg_attr(not(feature = "otel"), allow(dead_code))]
+    #[cfg_attr(not(feature = "otel-plain-http"), allow(dead_code))]
     unit: Option<String>,
     state: Arc<Mutex<GaugeState>>,
 }
 
 impl Gauge {
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     fn otel_meta(&self) -> crate::otel::metrics::InstrumentMeta<'_> {
         crate::otel::metrics::InstrumentMeta {
             name: &self.name,
@@ -159,17 +159,17 @@ impl Gauge {
             return;
         }
         let ticket = acquired.expect("metrics ticket must exist after none guard");
-        #[cfg_attr(not(feature = "otel"), allow(unused_variables))]
+        #[cfg_attr(not(feature = "otel-plain-http"), allow(unused_variables))]
         let new_absolute = {
             let mut state = crate::_lock::lock(&self.state);
             state.last_value += value;
             state.last_value
         };
-        #[cfg(feature = "otel")]
+        #[cfg(feature = "otel-plain-http")]
         {
             maybe_record_gauge_set(self.otel_meta(), new_absolute, attributes.as_ref());
         }
-        #[cfg(not(feature = "otel"))]
+        #[cfg(not(feature = "otel-plain-http"))]
         let _ = &attributes;
         increment_emitted(Signal::Metrics, 1);
         release(ticket);
@@ -191,11 +191,11 @@ impl Gauge {
         }
         let ticket = acquired.expect("metrics ticket must exist after none guard");
         crate::_lock::lock(&self.state).last_value = value;
-        #[cfg(feature = "otel")]
+        #[cfg(feature = "otel-plain-http")]
         {
             maybe_record_gauge_set(self.otel_meta(), value, attributes.as_ref());
         }
-        #[cfg(not(feature = "otel"))]
+        #[cfg(not(feature = "otel-plain-http"))]
         let _ = &attributes;
         increment_emitted(Signal::Metrics, 1);
         release(ticket);
@@ -215,11 +215,11 @@ struct HistogramState {
 #[derive(Clone, Debug)]
 pub struct Histogram {
     name: String,
-    #[cfg_attr(not(feature = "otel"), allow(dead_code))]
+    #[cfg_attr(not(feature = "otel-plain-http"), allow(dead_code))]
     description: Option<String>,
-    #[cfg_attr(not(feature = "otel"), allow(dead_code))]
+    #[cfg_attr(not(feature = "otel-plain-http"), allow(dead_code))]
     unit: Option<String>,
-    #[cfg_attr(not(feature = "otel"), allow(dead_code))]
+    #[cfg_attr(not(feature = "otel-plain-http"), allow(dead_code))]
     boundaries: Vec<f64>,
     state: Arc<Mutex<HistogramState>>,
 }
@@ -249,7 +249,7 @@ impl Histogram {
         self
     }
 
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     fn otel_meta(&self) -> crate::otel::metrics::InstrumentMeta<'_> {
         crate::otel::metrics::InstrumentMeta {
             name: &self.name,
@@ -277,7 +277,7 @@ impl Histogram {
         state.count += 1;
         state.total += value;
         drop(state);
-        #[cfg(feature = "otel")]
+        #[cfg(feature = "otel-plain-http")]
         {
             maybe_record_histogram(
                 self.otel_meta(),
@@ -286,7 +286,7 @@ impl Histogram {
                 attributes.as_ref(),
             );
         }
-        #[cfg(not(feature = "otel"))]
+        #[cfg(not(feature = "otel-plain-http"))]
         let _ = &attributes;
         increment_emitted(Signal::Metrics, 1);
         release(ticket);

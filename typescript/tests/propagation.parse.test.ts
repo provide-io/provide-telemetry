@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+import { propagation as esmPropagation } from '@opentelemetry/api';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   _resetPropagationForTests,
@@ -414,10 +415,8 @@ describe('getActiveOtelContext — OTel context wiring', () => {
   });
 
   it('gracefully degrades when OTel extract throws', () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const api = require('@opentelemetry/api') as typeof import('@opentelemetry/api');
-    const original = api.propagation.extract;
-    api.propagation.extract = () => {
+    const original = esmPropagation.extract;
+    esmPropagation.extract = () => {
       throw new Error('simulated OTel failure');
     };
     try {
@@ -428,7 +427,7 @@ describe('getActiveOtelContext — OTel context wiring', () => {
       });
       expect(getActiveOtelContext()).toBeUndefined();
     } finally {
-      api.propagation.extract = original;
+      esmPropagation.extract = original;
     }
   });
 

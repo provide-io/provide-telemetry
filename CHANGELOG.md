@@ -10,6 +10,35 @@ NuGet `Provide.Telemetry` — share a version number.
 
 ## [Unreleased]
 
+### Added
+
+- [HTTP request tracing](docs/guide/request-tracing.md) for ASGI and HTTPX,
+  Express and fetch, net/http, Axum and reqwest, and ASP.NET Core and HttpClient.
+  The server and client duration histograms use seconds. Existing SLO series
+  retain their names and units.
+- All five SDKs support server and client span kinds, outbound W3C injection,
+  span links and opt-in `PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE`. Python adds
+  `server_span`, `client_span`, `linked_span` and the optional `httpx` extra.
+
+### Changed
+
+- Go, Rust and C# spans now join bound remote parents and honor their sampling
+  decisions. Python's existing ASGI middleware now starts HTTP server spans.
+  See [To 0.13](docs/guide/upgrading.md#to-013) for trust and dashboard settings.
+- Python fallback injection preserves an unsampled parent. TypeScript can
+  continue a remote trace in the published ESM build.
+
+## [0.13.0] — Rust
+
+- The Rust request-tracing release includes Axum and reqwest adapters, span
+  links, and opt-in trace-based log sampling.
+- `trace_async` exposes a span handle for governed attributes and errors.
+  `capture_context` carries request and trace context to spawned tasks and
+  blocking threads. Console logs carry the same trace IDs as JSON logs.
+- `otel-plain-http` adds an OTLP and Prometheus build without TLS or a C
+  toolchain. The `otel` feature still includes TLS. See the
+  [Rust async service guide](docs/guide/rust-async-service.md).
+
 ## [0.12.0] — 2026-12-26
 
 ### Breaking

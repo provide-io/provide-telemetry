@@ -22,10 +22,12 @@ import (
 // context-field merge → standard fields → trace/span IDs → sampling → schema → PII →
 // callsite → base handler.
 type _telemetryHandler struct {
-	next  slog.Handler
-	cfg   *TelemetryConfig
-	name  string
-	bound []_boundStep
+	next          slog.Handler
+	cfg           *TelemetryConfig
+	name          string
+	bound         []_boundStep
+	traceDecision _traceDecision
+	requestIDs    map[string]any
 }
 
 // _boundStep is one WithAttrs or WithGroup call, kept in call order.
@@ -105,7 +107,7 @@ func (h *_telemetryHandler) Handle(ctx context.Context, r slog.Record) error {
 
 	// ShouldSample and TryAcquire each count their own refusal as a drop.
 	_pipelineStage(_stageSampling)
-	if sampled := _shouldSampleFailOpen(signalLogs, r.Message); !sampled {
+	if !h.sampleLog(ctx, r.Message) {
 		_closeRefusedLog()
 		return nil
 	}
@@ -214,6 +216,11 @@ func (h *_telemetryHandler) applyLoggerName(r slog.Record) slog.Record {
 // applyContextFields merges bound context fields into the record.
 func (h *_telemetryHandler) applyContextFields(ctx context.Context, r slog.Record) slog.Record {
 	fields := GetBoundFields(ctx)
+	if h.requestIDs != nil && ctx.Value(_serverKey{}) == nil {
+		for k, v := range h.requestIDs {
+			fields[k] = v
+		}
+	}
 	if len(fields) == 0 {
 		return r
 	}
@@ -505,7 +512,7 @@ func ParseLevel(s string) slog.Level { return _parseLevel(s) }
 func LevelName(l slog.Level) string { return levelcore.SlogName(l) }
 
 // _newTelemetryHandler wraps base with a _telemetryHandler for the given config and name.
-func _newTelemetryHandler(base slog.Handler, cfg *TelemetryConfig, name string) slog.Handler {
+func _newTelemetryHandler(base slog.Handler, cfg *TelemetryConfig, name string) *_telemetryHandler {
 	return &_telemetryHandler{
 		next: base,
 		cfg:  cfg,
@@ -655,7 +662,9 @@ func GetLogger(ctx context.Context, name string) *slog.Logger {
 		}
 	}
 	base := _baseHandlerWithBridge(cfg, name)
-	return _attachTraceContext(slog.New(_newTelemetryHandler(base, cfg, name)), ctx)
+	h := _newTelemetryHandler(base, cfg, name)
+	h.bindLogContext(ctx)
+	return _attachTraceContext(slog.New(h), ctx)
 }
 
 func _telemetryConfigFromHandler(handler slog.Handler) (*TelemetryConfig, bool) {

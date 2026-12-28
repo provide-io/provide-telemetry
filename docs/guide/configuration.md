@@ -163,6 +163,7 @@ replaced by the system trust store.
 <!-- BEGIN GENERATED CONFIG: sampling -->
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
+| `PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE` | bool | `false` | Use the active trace's sampled flag for logs. Without a decision, use the log sampling policy. |
 | `PROVIDE_SAMPLING_LOGS_RATE` | float | `1.0` | Probability (0.0-1.0) of keeping a log event |
 | `PROVIDE_SAMPLING_TRACES_RATE` | float | `1.0` | Probability (0.0-1.0) of keeping a trace span; combined via min() with PROVIDE_TRACE_SAMPLE_RATE and applied to the OTel SDK sampler (global tracer, instrumentations, facade) |
 | `PROVIDE_SAMPLING_METRICS_RATE` | float | `1.0` | Probability (0.0-1.0) of keeping a metric observation |

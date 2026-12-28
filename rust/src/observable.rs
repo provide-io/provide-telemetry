@@ -92,7 +92,7 @@ pub(crate) struct Shared {
     /// The instrument's name; a group's are joined with commas.
     pub(crate) name: String,
     pub(crate) registered: AtomicBool,
-    #[cfg_attr(not(feature = "otel"), allow(dead_code))] // read by collect()
+    #[cfg_attr(not(feature = "otel-plain-http"), allow(dead_code))] // read by collect()
     failures: AtomicU64,
 }
 
@@ -110,7 +110,7 @@ impl Shared {
 pub struct ObservableInstrument {
     shared: Arc<Shared>,
     /// Keeps the OTel instrument alive for as long as the handle is.
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     _instrument: Option<Box<dyn std::any::Any + Send + Sync>>,
 }
 
@@ -143,7 +143,7 @@ impl ObservableInstrument {
 pub struct ObservableGroup {
     shared: Arc<Shared>,
     /// Keeps the OTel instruments alive for as long as the handle is.
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     _instruments: Option<Vec<Box<dyn std::any::Any + Send + Sync>>>,
 }
 
@@ -170,7 +170,7 @@ impl ObservableGroup {
 }
 
 /// The collection-time metrics gates: the runtime enabled flag and consent.
-#[cfg_attr(not(feature = "otel"), allow(dead_code))] // only providers collect
+#[cfg_attr(not(feature = "otel-plain-http"), allow(dead_code))] // only providers collect
 fn metrics_allowed() -> bool {
     let enabled = get_runtime_config().is_none_or(|config| config.metrics.enabled);
     enabled && should_allow("metrics", None)
@@ -178,7 +178,7 @@ fn metrics_allowed() -> bool {
 
 /// Run `callback` for one collection, honouring the gates. A panicking
 /// callback contributes nothing, and only its first failure is reported.
-#[cfg_attr(not(feature = "otel"), allow(dead_code))] // only providers collect
+#[cfg_attr(not(feature = "otel-plain-http"), allow(dead_code))] // only providers collect
 pub(crate) fn run<T>(shared: &Shared, callback: impl Fn() -> T) -> Option<T> {
     if !shared.registered.load(Ordering::Acquire) || !metrics_allowed() {
         return None;
@@ -191,7 +191,7 @@ pub(crate) fn run<T>(shared: &Shared, callback: impl Fn() -> T) -> Option<T> {
 }
 
 /// One instrument's observations for one collection.
-#[cfg_attr(not(feature = "otel"), allow(dead_code))] // only providers collect
+#[cfg_attr(not(feature = "otel-plain-http"), allow(dead_code))] // only providers collect
 pub(crate) fn collect<F>(shared: &Shared, callback: &F) -> Vec<Observation>
 where
     F: Fn() -> Vec<Observation>,
@@ -202,7 +202,7 @@ where
 }
 
 /// Count a failed collection; true the first time, when the one warning is logged.
-#[cfg_attr(not(feature = "otel"), allow(dead_code))] // only providers collect
+#[cfg_attr(not(feature = "otel-plain-http"), allow(dead_code))] // only providers collect
 fn note_failure(shared: &Shared) -> bool {
     let first = shared.failures.fetch_add(1, Ordering::AcqRel) == 0;
     if first {
@@ -225,7 +225,7 @@ where
     F: Fn() -> Vec<Observation> + Send + Sync + 'static,
 {
     let shared = Shared::new(name.to_string());
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     {
         let instrument = crate::otel::observable::register(
             kind,
@@ -245,7 +245,7 @@ where
             _instrument: instrument,
         }
     }
-    #[cfg(not(feature = "otel"))]
+    #[cfg(not(feature = "otel-plain-http"))]
     {
         let _ = (kind, callback, description, unit);
         ObservableInstrument { shared }
@@ -311,7 +311,7 @@ where
 {
     let names: Vec<&str> = specs.iter().map(|spec| spec.name.as_str()).collect();
     let shared = Shared::new(names.join(","));
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     {
         let instruments =
             crate::otel::observable_group::register(&specs, Arc::clone(&shared), callback);
@@ -323,7 +323,7 @@ where
             _instruments: instruments,
         }
     }
-    #[cfg(not(feature = "otel"))]
+    #[cfg(not(feature = "otel-plain-http"))]
     {
         let _ = callback;
         ObservableGroup { shared }

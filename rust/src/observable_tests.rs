@@ -104,7 +104,7 @@ fn an_observable_created_before_setup_never_registers() {
     );
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[mutants::skip] // test helper
 fn prometheus_config() -> TelemetryConfig {
     let mut config = TelemetryConfig::default();
@@ -113,13 +113,13 @@ fn prometheus_config() -> TelemetryConfig {
     config
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[mutants::skip] // test helper
 fn scrape() -> String {
     String::from_utf8(crate::prometheus::render_prometheus(None).unwrap().0).unwrap()
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[test]
 fn observables_report_at_each_scrape_until_unregistered() {
     let _guard = acquire_test_state_lock();

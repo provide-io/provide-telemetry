@@ -4,25 +4,47 @@
 //
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::future::Future;
+use std::sync::Mutex;
 
-use crate::backpressure::{release, try_acquire, QueueTicket};
+use crate::backpressure::{try_acquire, QueueTicket};
 use crate::consent::should_allow;
-use crate::context::{set_trace_context_internal, trace_snapshot, ContextGuard};
+use crate::context::{
+    current_bindings, replace_snapshot, set_trace_context_internal, trace_snapshot, Bindings,
+    ContextGuard, Scope,
+};
 use crate::health::increment_emitted;
 use crate::sampling::{should_sample, Signal};
 
 pub struct NoopSpan {
     trace_id: String,
     span_id: String,
-    guard: Option<ContextGuard>,
+    _guard: ContextGuard,
+    record: Mutex<crate::span::SpanRecord>,
 }
 
-struct ActiveTrace {
-    ticket: Option<QueueTicket>,
-    noop_span: Option<NoopSpan>,
-    #[cfg(feature = "otel")]
-    otel_span: Option<crate::otel::traces::OtelSpanGuard>,
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SpanKind {
+    #[default]
+    Internal,
+    Server,
+    Client,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SpanOptions {
+    pub kind: SpanKind,
+    pub attributes: BTreeMap<String, serde_json::Value>,
+    /// W3C traceparents to link at span creation. Invalid links are ignored.
+    pub links: Vec<String>,
+}
+
+pub(crate) struct ActiveTrace {
+    pub scope: Scope,
+    // The owned queue permit releases automatically on completion or cancellation.
+    pub(crate) ticket: Option<QueueTicket>,
+    #[cfg(feature = "otel-plain-http")]
+    pub owns_span: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,28 +66,37 @@ impl Tracer {
     }
 
     pub fn start_span(&self, _name: &str) -> NoopSpan {
-        let trace_id = next_hex(32);
-        let span_id = next_hex(16);
-        let guard = set_trace_context(Some(trace_id.clone()), Some(span_id.clone()));
+        let mut bindings = current_bindings();
+        let (trace_id, span_id) = fallback_ids(&mut bindings);
         NoopSpan {
             trace_id,
             span_id,
-            guard: Some(guard),
+            _guard: replace_snapshot(bindings),
+            record: Mutex::default(),
         }
     }
 }
 
-static TRACE_COUNTER: AtomicU64 = AtomicU64::new(1);
+fn fallback_ids(bindings: &mut Bindings) -> (String, String) {
+    let trace_id = bindings
+        .snapshot
+        .trace_id
+        .take()
+        .filter(|id| crate::propagation::valid_id(id, 32))
+        .unwrap_or_else(|| next_hex(32));
+    let span_id = next_hex(16);
+    bindings.snapshot.trace_id = Some(trace_id.clone());
+    bindings.snapshot.span_id = Some(span_id.clone());
+    bindings.local = true;
+    (trace_id, span_id)
+}
 
+// IDs can now cross service boundaries. Independent processes must not
+// generate identical IDs by starting a counter at the same initial value.
 fn next_hex(len: usize) -> String {
-    let seed = TRACE_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let mut value = format!("{seed:016x}");
-    // Iterate over the finite set of missing 16-character chunks. Keeping the
-    // bound independent of the growing output prevents a faulty boundary
-    // predicate from turning trace-ID generation into an unbounded loop.
-    for _ in (16..len).step_by(16) {
-        let snapshot = TRACE_COUNTER.fetch_add(1, Ordering::Relaxed);
-        value.push_str(&format!("{snapshot:016x}"));
+    let mut value = String::with_capacity(len);
+    for _ in (0..len).step_by(32) {
+        value.push_str(&uuid::Uuid::new_v4().simple().to_string());
     }
     value.truncate(len);
     value
@@ -87,59 +118,91 @@ pub fn get_trace_context() -> BTreeMap<String, Option<String>> {
     ])
 }
 
-fn begin_trace(name: &str) -> Option<ActiveTrace> {
-    if !should_allow("traces", None) {
-        return None;
-    }
-    // Live OTel provider: SDK ParentBased(TraceIdRatioBased) is authoritative —
-    // skip facade should_sample to avoid double-sampling. Noop path still gates.
-    //
-    // "Effective" covers both our own installed provider and one the host asked
-    // us to adopt via adopt_global_providers(). Python and TypeScript detect a
-    // host's provider by probing the global; Rust cannot — opentelemetry 0.31's
-    // global::tracer_provider() returns an opaque GlobalTracerProvider with no
-    // way to tell a live provider from the no-op — so the host asserts it and
-    // we honour the assertion here and in the emit path below.
-    #[cfg(feature = "otel")]
-    let otel_live = crate::otel::traces_provider_effective();
-    #[cfg(not(feature = "otel"))]
-    let otel_live = false;
-    if !otel_live && !should_sample(Signal::Traces, Some(name)).unwrap_or(true) {
-        return None;
-    }
-    let ticket = try_acquire(Signal::Traces)?;
-
-    // When OTel is compiled in and a TracerProvider has been installed,
-    // route through the OTel SDK so the span lands at the configured
-    // OTLP endpoint. Otherwise fall back to the noop span (which still
-    // populates the trace_id / span_id contextvars from synthetic ids).
-    #[cfg(feature = "otel")]
-    {
-        if otel_live {
-            increment_emitted(Signal::Traces, 1);
-            return Some(ActiveTrace {
-                ticket: Some(ticket),
-                noop_span: None,
-                otel_span: Some(crate::otel::traces::start_span(name)),
-            });
+impl ActiveTrace {
+    pub fn passthrough(bindings: Bindings) -> Self {
+        Self {
+            scope: Scope::new(bindings),
+            ticket: None,
+            #[cfg(feature = "otel-plain-http")]
+            owns_span: false,
         }
     }
 
-    increment_emitted(Signal::Traces, 1);
-    Some(ActiveTrace {
-        ticket: Some(ticket),
-        noop_span: Some(tracer.start_span(name)),
-        #[cfg(feature = "otel")]
-        otel_span: None,
-    })
+    pub fn start(name: &str, options: SpanOptions, mut bindings: Bindings) -> Self {
+        // A host-adopted SDK is just as authoritative as an installed one.
+        // Sampling a second time here would override ParentBased decisions.
+        #[cfg(feature = "otel-plain-http")]
+        let live = crate::otel::traces_provider_effective();
+        #[cfg(not(feature = "otel-plain-http"))]
+        let live = false;
+        if !should_allow("traces", None)
+            || (!live && !should_sample(Signal::Traces, Some(name)).unwrap_or(true))
+        {
+            return Self::passthrough(bindings);
+        }
+        let Some(ticket) = try_acquire(Signal::Traces) else {
+            return Self::passthrough(bindings);
+        };
+        increment_emitted(Signal::Traces, 1);
+
+        #[cfg(feature = "otel-plain-http")]
+        if live {
+            use opentelemetry::trace::TraceContextExt;
+            let cx = crate::otel::traces::start_span(name, options, &bindings);
+            let span = cx.span();
+            let sc = span.span_context();
+            bindings.snapshot.trace_id = Some(sc.trace_id().to_string());
+            bindings.snapshot.span_id = Some(sc.span_id().to_string());
+            bindings.local = true;
+            let mut scope = Scope::new(bindings);
+            scope.otel = cx;
+            return Self {
+                scope,
+                ticket: Some(ticket),
+                owns_span: true,
+            };
+        }
+        #[cfg(not(feature = "otel-plain-http"))]
+        let _ = options;
+        fallback_ids(&mut bindings);
+        Self {
+            scope: Scope::new(bindings),
+            ticket: Some(ticket),
+            #[cfg(feature = "otel-plain-http")]
+            owns_span: false,
+        }
+    }
+}
+
+#[cfg(feature = "otel-plain-http")]
+impl Drop for ActiveTrace {
+    fn drop(&mut self) {
+        use opentelemetry::trace::TraceContextExt;
+        if self.owns_span {
+            self.scope.otel.span().end();
+        }
+    }
 }
 
 pub fn trace<T, F>(name: &str, callback: F) -> T
 where
     F: FnOnce() -> T,
 {
-    let _active = begin_trace(name);
-    callback()
+    trace_with(name, SpanOptions::default(), callback)
+}
+
+/// Run a synchronous callback in a span, or directly when admission is refused.
+pub fn trace_with<T>(name: &str, options: SpanOptions, callback: impl FnOnce() -> T) -> T {
+    ActiveTrace::start(name, options, current_bindings())
+        .scope
+        .enter(callback)
+}
+
+/// Attach context only while polling the supplied future, even when several
+/// futures share a task. Dropping the future ends the span and releases its ticket.
+pub async fn trace_future<F: Future>(name: &str, options: SpanOptions, future: F) -> F::Output {
+    let active = ActiveTrace::start(name, options, current_bindings());
+    active.scope.run(future).await
 }
 
 impl NoopSpan {
@@ -151,27 +214,20 @@ impl NoopSpan {
         &self.span_id
     }
 
-    pub fn set_attribute(&self, _key: &str, _value: &str) {}
-
-    pub fn record_error(&self, _error: &str) {}
-}
-
-impl Drop for NoopSpan {
-    #[cfg_attr(test, mutants::skip)] // Equivalent: Option<ContextGuard> field drops automatically with identical effect.
-    fn drop(&mut self) {
-        drop(self.guard.take());
+    pub fn set_attribute(&self, key: &str, value: &str) {
+        crate::_lock::lock(&self.record).set_attribute(key, value);
     }
-}
 
-impl Drop for ActiveTrace {
-    #[cfg_attr(test, mutants::skip)] // Equivalent: every owned field (Option<OtelSpan>, Option<NoopSpan>, OwnedSemaphorePermit via QueueTicket) drops correctly on its own.
-    fn drop(&mut self) {
-        #[cfg(feature = "otel")]
-        drop(self.otel_span.take());
-        drop(self.noop_span.take());
-        if let Some(ticket) = self.ticket.take() {
-            release(ticket);
-        }
+    pub fn record_error(&self, error: &str) {
+        crate::_lock::lock(&self.record).record_error(error);
+    }
+
+    pub fn attributes(&self) -> BTreeMap<String, String> {
+        crate::_lock::lock(&self.record).attributes()
+    }
+
+    pub fn error(&self) -> Option<String> {
+        crate::_lock::lock(&self.record).error()
     }
 }
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-Comment: Part of provide-telemetry.
 //
-#![cfg(feature = "otel")]
+#![cfg(feature = "otel-plain-http")]
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
