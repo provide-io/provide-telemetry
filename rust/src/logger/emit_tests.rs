@@ -94,6 +94,31 @@ fn emit_test_emit_if_json_respects_format_and_timestamp_flag() {
 }
 
 #[test]
+fn emit_test_console_line_ends_with_the_trace_ids_when_there_are_any() {
+    let line = format_console_line(&test_event(), false);
+    assert!(
+        line.ends_with(
+            "  user_id=\"u-1\"  trace_id=\"0123456789abcdef0123456789abcdef\"  span_id=\"0123456789abcdef\""
+        ),
+        "{line}"
+    );
+
+    let mut only_trace = test_event();
+    only_trace.span_id = None;
+    let line = format_console_line(&only_trace, false);
+    assert!(
+        line.ends_with("  trace_id=\"0123456789abcdef0123456789abcdef\""),
+        "{line}"
+    );
+
+    let mut neither = test_event();
+    neither.trace_id = None;
+    neither.span_id = None;
+    let line = format_console_line(&neither, false);
+    assert!(line.ends_with("  user_id=\"u-1\""), "{line}");
+}
+
+#[test]
 fn emit_test_console_format_renders_expected_line_and_respects_json_mode() {
     let _guard = acquire_test_state_lock();
     reset_emit_state();

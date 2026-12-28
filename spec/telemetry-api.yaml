@@ -925,7 +925,7 @@ console_rendering:
   rendering:
     python: omits on console and pretty
     go: shows, the handler stamping every format alike
-    rust: shows, the fields being injected into the rendered context
+    rust: shows, the fields being injected into the rendered context; trace_id and span_id follow them when a span is live
     typescript: shows, pino carrying them as base bindings
     csharp: shows, one envelope serving json and text
   note: >

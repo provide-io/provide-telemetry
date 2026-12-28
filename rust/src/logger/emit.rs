@@ -146,6 +146,14 @@ fn format_console_line(event: &LogEvent, include_timestamp: bool) -> String {
     for (k, v) in &event.context {
         s.push_str(&format!("  {k}={v}"));
     }
+    // Last, and written like the context values, so a line with a trace reads
+    // the same as the pretty and json renderings of the record.
+    let ids = [("trace_id", &event.trace_id), ("span_id", &event.span_id)];
+    for (k, id) in ids {
+        if let Some(id) = id {
+            s.push_str(&format!("  {k}={}", Value::String(id.clone())));
+        }
+    }
     s
 }
 

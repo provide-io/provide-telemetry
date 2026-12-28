@@ -26,6 +26,11 @@ NuGet `Provide.Telemetry` — share a version number.
   rules are in `spec/telemetry-api.yaml` under `span_context_rules`, with what
   the other languages still owe.
 
+### Fixed
+
+- **Rust: console log lines end with `trace_id` and `span_id`** when a span is
+  live. The json and pretty formats already had them.
+
 ## [0.12.0] — 2026-12-26
 
 ### Breaking

@@ -37,6 +37,11 @@ they contained.
   W3C trace id, and its span id is random instead of taken from a counter.
   Before, every `trace` call replaced the trace id.
 
+### Fixed
+
+- Console log lines end with `trace_id` and `span_id` when a span is live, as
+  the json and pretty formats already did.
+
 ## [0.12.0] — 2026-12-26
 
 ### Added
