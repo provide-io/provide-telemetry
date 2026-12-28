@@ -68,51 +68,55 @@ impl Drop for SeenOnDrop {
 }
 
 #[test]
-fn context_scope_test_swap_snapshot_returns_the_previous_thread_snapshot() {
-    let _lock = acquire_test_state_lock();
-    reset_telemetry_state();
-
-    let _bound = bind_who("ambient");
-    let scoped = ContextSnapshot {
-        trace_id: Some("trace-scoped".to_string()),
-        ..ContextSnapshot::default()
-    };
-
-    let previous = swap_snapshot(scoped.clone());
-    assert_eq!(previous.trace_id.as_deref(), Some("trace-ambient"));
-    assert_eq!(trace_snapshot(), scoped);
-
-    assert_eq!(swap_snapshot(previous), scoped);
-    assert_eq!(seen(), expected("ambient"));
-}
-
-#[test]
-fn context_scope_test_swap_snapshot_keeps_no_empty_task_entries() {
+fn context_scope_test_a_scope_in_a_task_does_not_use_the_shared_task_table() {
     let _lock = acquire_test_state_lock();
     reset_telemetry_state();
 
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .expect("runtime");
+    let scoped = captured_as("scoped");
+    runtime.block_on(async {
+        tokio::spawn(scoped.scope(async {
+            assert_eq!(seen(), expected("scoped"));
+            let _inner = bind_context([("step", json!(1))]);
+            tokio::task::yield_now().await;
+            assert_eq!(seen(), expected("scoped"));
+            assert_eq!(get_context().get("step"), Some(&json!(1)));
+            // Every read and bind above stayed on the polling thread.
+            assert!(crate::_lock::lock(task_contexts()).is_empty());
+        }))
+        .await
+        .expect("task");
+    });
+    assert!(crate::_lock::lock(task_contexts()).is_empty());
+    assert_eq!(seen(), (None, None));
+}
+
+#[test]
+fn context_scope_test_a_guard_from_outside_restores_the_task_not_the_scope() {
+    let _lock = acquire_test_state_lock();
+    reset_telemetry_state();
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("runtime");
+    let scoped = captured_as("scoped");
     runtime.block_on(async {
         tokio::spawn(async {
-            let task_id = tokio::task::id();
-            let scoped = ContextSnapshot {
-                trace_id: Some("trace-scoped".to_string()),
-                ..ContextSnapshot::default()
-            };
-
-            assert_eq!(swap_snapshot(scoped.clone()), ContextSnapshot::default());
-            assert_eq!(
-                crate::_lock::lock(task_contexts()).get(&task_id),
-                Some(&scoped)
-            );
-
-            assert_eq!(swap_snapshot(ContextSnapshot::default()), scoped);
-            assert!(!crate::_lock::lock(task_contexts()).contains_key(&task_id));
+            let outer = bind_who("task");
+            scoped
+                .scope(async move {
+                    // Made in the task, dropped in the scope: it undoes the
+                    // task's binding and leaves the scope's context alone.
+                    drop(outer);
+                    assert_eq!(seen(), expected("scoped"));
+                })
+                .await;
+            assert_eq!(seen(), (None, None));
         })
         .await
-        .expect("task should complete");
+        .expect("task");
     });
 }
 

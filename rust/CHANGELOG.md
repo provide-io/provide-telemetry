@@ -36,6 +36,9 @@ they contained.
 - Without a live tracer provider a span keeps the bound trace id when it is a
   W3C trace id, and its span id is random instead of taken from a counter.
   Before, every `trace` call replaced the trace id.
+- Context reads and binds inside `CapturedContext::scope` and `trace_async` no
+  longer take the lock on the shared task table. With 64 tasks on four workers
+  a read went from 160 ns to 17 ns per task.
 
 ### Fixed
 

@@ -174,6 +174,11 @@ cannot be safely swapped after spans are in flight.
   one call. Bindings made inside stay inside. This does not depend on tokio and
   also separates futures joined inside one task, which otherwise share that
   task's snapshot.
+- The per-task snapshots are in one table behind one mutex, so every context
+  read and bind in an unscoped task takes that lock. While a scope is entered
+  its snapshot is in the polling thread's slot instead, and reads and binds
+  take no lock: a poll does not change threads, so the thread's slot is exact.
+  `benches/async_service.rs` measures both.
 - `trace_async` uses the same per-poll swap, so a span's ids are current only
   while its own future is being polled. Guards still restore the previous
   snapshot on `Drop` and must be dropped in reverse order of creation; holding

@@ -3,7 +3,7 @@
 // SPDX-Comment: Part of provide-telemetry.
 //
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::pin::Pin;
@@ -37,6 +37,10 @@ pub struct ContextGuard {
 
 thread_local! {
     static THREAD_CONTEXT: RefCell<ContextSnapshot> = RefCell::new(ContextSnapshot::default());
+    // How many scopes are entered on this thread. While one is, its context
+    // is in THREAD_CONTEXT: a poll does not change threads, so the thread's
+    // slot is exact and the shared task table and its lock are not needed.
+    static ENTERED_SCOPES: Cell<usize> = const { Cell::new(0) };
 }
 
 static TASK_CONTEXTS: OnceLock<Mutex<HashMap<tokio::task::Id, ContextSnapshot>>> = OnceLock::new();
@@ -53,6 +57,9 @@ fn task_contexts() -> &'static Mutex<HashMap<tokio::task::Id, ContextSnapshot>> 
 }
 
 fn current_scope_key() -> ContextScopeKey {
+    if ENTERED_SCOPES.get() > 0 {
+        return ContextScopeKey::Thread;
+    }
     tokio::task::try_id()
         .map(ContextScopeKey::Task)
         .unwrap_or(ContextScopeKey::Thread)
@@ -185,22 +192,9 @@ pub(crate) fn reset_trace_context_for_tests() {
     }
 }
 
-/// Put `next` in the current scope's slot and return what the slot held.
-pub(crate) fn swap_snapshot(next: ContextSnapshot) -> ContextSnapshot {
-    match current_scope_key() {
-        ContextScopeKey::Task(task_id) => {
-            let mut map = crate::_lock::lock(task_contexts());
-            let previous = map.remove(&task_id).unwrap_or_default();
-            // An empty snapshot is stored as no entry, as set_snapshot_for_key does.
-            if next != ContextSnapshot::default() {
-                map.insert(task_id, next);
-            }
-            previous
-        }
-        ContextScopeKey::Thread => {
-            THREAD_CONTEXT.with(|ctx| std::mem::replace(&mut *ctx.borrow_mut(), next))
-        }
-    }
+/// Put `next` in this thread's slot and return what the slot held.
+fn swap_thread_snapshot(next: ContextSnapshot) -> ContextSnapshot {
+    THREAD_CONTEXT.with(|ctx| std::mem::replace(&mut *ctx.borrow_mut(), next))
 }
 
 /// The context of one moment, to run other work in later.
@@ -266,13 +260,17 @@ impl Drop for Entered<'_> {
         // Keep what the work left bound, for its next poll, and put the
         // ambient snapshot back. Runs on unwind too.
         let ambient = std::mem::take(self.slot);
-        *self.slot = swap_snapshot(ambient);
+        *self.slot = swap_thread_snapshot(ambient);
+        ENTERED_SCOPES.set(ENTERED_SCOPES.get() - 1);
     }
 }
 
 impl CapturedContext {
     fn enter(&mut self) -> Entered<'_> {
-        self.snapshot = swap_snapshot(std::mem::take(&mut self.snapshot));
+        // The slot holds what the thread had (another entered scope's
+        // context, or a non-task caller's) until this scope is left.
+        self.snapshot = swap_thread_snapshot(std::mem::take(&mut self.snapshot));
+        ENTERED_SCOPES.set(ENTERED_SCOPES.get() + 1);
         Entered {
             slot: &mut self.snapshot,
             #[cfg(feature = "otel")]
