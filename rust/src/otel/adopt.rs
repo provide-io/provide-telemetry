@@ -74,13 +74,13 @@ pub(crate) fn release_adopted_providers() {
 }
 
 /// True when facade spans should go through the global tracer provider.
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 pub(crate) fn traces_adopted() -> bool {
     TRACES_ADOPTED.load(Ordering::Acquire)
 }
 
 /// True when facade measurements should go through the global meter provider.
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 pub(crate) fn metrics_adopted() -> bool {
     METRICS_ADOPTED.load(Ordering::Acquire)
 }
@@ -122,7 +122,7 @@ mod tests {
 
     // Effective-provider routing only exists when the OTel SDK is compiled in;
     // without it there is nothing to adopt and the flag is inert by design.
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     #[test]
     fn adoption_makes_the_traces_provider_effective() {
         let _guard = acquire_test_state_lock();
@@ -149,7 +149,7 @@ mod tests {
     /// recording what the host provider's exporter actually received. Go had
     /// this covered; Rust asserted only the emitted-traces health counter, which
     /// a provider that accepts spans and drops them would satisfy just as well.
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     #[test]
     fn an_adopted_provider_actually_receives_the_span() {
         use opentelemetry_sdk::error::OTelSdkResult;
@@ -207,7 +207,7 @@ mod tests {
 
     // Effective-provider routing only exists when the OTel SDK is compiled in;
     // without it there is nothing to adopt and the flag is inert by design.
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     #[test]
     fn adopted_traces_bypass_facade_sampling() {
         use crate::sampling::{set_sampling_policy, SamplingPolicy, Signal};

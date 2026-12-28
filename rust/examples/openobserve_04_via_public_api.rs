@@ -24,7 +24,7 @@
 //! The example prints the trace_id and span_id of the emitted span so
 //! you can search for them in OpenObserve.
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 fn main() {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -91,7 +91,7 @@ fn main() {
     });
 }
 
-#[cfg(not(feature = "otel"))]
+#[cfg(not(feature = "otel-plain-http"))]
 fn main() {
     eprintln!("openobserve_04_via_public_api requires --features otel");
     std::process::exit(1);

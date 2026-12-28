@@ -11,6 +11,13 @@ they contained.
 
 ### Added
 
+- Feature `otel-plain-http`: the OpenTelemetry SDK with OTLP over `http://`
+  and the Prometheus pull handler, without TLS. Its dependency tree has no C or
+  assembly, so it builds for `x86_64-unknown-linux-musl` with the Rust
+  toolchain alone. An `https://` endpoint, or an
+  `OTEL_EXPORTER_OTLP_*CERTIFICATE` or `*CLIENT_KEY` setting, is refused at
+  setup with a message that names the `otel` feature. `otel` is now
+  `otel-plain-http` plus TLS and behaves as before.
 - `capture_context`, `CapturedContext::scope` and `CapturedContext::run`: carry
   the bound fields, session id and trace ids into `tokio::spawn`,
   `spawn_blocking` or any other executor. A scoped future has its own context at

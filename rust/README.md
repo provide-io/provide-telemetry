@@ -350,13 +350,15 @@ The full list, including the Prometheus variables, is in
 
 | Feature | Default | Description |
 |---------|---------|-------------|
-| `otel` | no | Real OTLP export for traces, metrics, and logs via `opentelemetry-otlp` (HTTP/protobuf). When off, the crate provides in-process fallback instrumentation (noop tracer, in-process metrics, stderr-only logs). |
+| `otel-plain-http` | no | The OpenTelemetry SDK with OTLP over `http://` only, and the Prometheus pull handler with labels and histogram buckets. No TLS, so no C or assembly dependency: it builds for `x86_64-unknown-linux-musl` with the Rust toolchain alone. An `https://` endpoint or a certificate setting is refused at setup. |
+| `otel` | no | `otel-plain-http` plus TLS to the collector. Real OTLP export for traces, metrics, and logs via `opentelemetry-otlp` (HTTP/protobuf). When off, the crate provides in-process fallback instrumentation (noop tracer, in-process metrics, stderr-only logs). |
 | `otel-grpc` | no | Adds gRPC transport on top of `otel`. Requires `tonic` (heavier dep tree). |
 | `prometheus-listener` | no | The standalone Prometheus listener (`PROVIDE_METRICS_PROMETHEUS_LISTEN`), with TLS (rustls) and bcrypt basic auth from the web config. Implies `otel`. |
 
 ```bash
 cargo build                                  # default (fallback-only)
-cargo build --features otel                  # + OTLP/HTTP export and the Prometheus handler
+cargo build --features otel-plain-http       # + OTLP over http:// and the Prometheus handler, no C dependency
+cargo build --features otel                  # + TLS to the collector
 cargo build --features otel-grpc             # + OTLP/gRPC transport
 cargo build --features prometheus-listener   # + standalone Prometheus listener
 ```

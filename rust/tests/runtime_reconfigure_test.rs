@@ -6,7 +6,7 @@ mod runtime_test_support;
 
 use std::process::Command;
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 use provide_telemetry::get_runtime_status;
 use provide_telemetry::{reconfigure_telemetry, reload_runtime_from_env, setup_telemetry};
 use runtime_test_support::*;
@@ -106,7 +106,7 @@ fn runtime_test_reconfigure_telemetry_none_reads_environment() {
         ],
         || {
             reset_runtime();
-            #[cfg(not(feature = "otel"))]
+            #[cfg(not(feature = "otel-plain-http"))]
             setup_telemetry(None).expect("setup should succeed");
 
             let cfg = reconfigure_telemetry(None).expect("reconfigure should read env");
@@ -116,7 +116,7 @@ fn runtime_test_reconfigure_telemetry_none_reads_environment() {
     );
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[test]
 fn runtime_test_reconfigure_telemetry_rejects_identity_change_when_otel_provider_is_live() {
     let _guard = runtime_lock().lock().expect("runtime lock poisoned");

@@ -28,17 +28,21 @@ jobs:
       fail-fast: true
       matrix:
         os: [ubuntu-24.04, windows-2025, macos-15]
-        features: ["", "--no-default-features", "--features otel", "--features otel-grpc"]
+        features: ["", "--no-default-features", "--features otel-plain-http", "--features otel", "--features otel-grpc"]
         exclude:
           # Full feature matrix on Linux; default-only on Windows/macOS to keep CI cost bounded.
           - os: windows-2025
             features: "--no-default-features"
+          - os: windows-2025
+            features: "--features otel-plain-http"
           - os: windows-2025
             features: "--features otel"
           - os: windows-2025
             features: "--features otel-grpc"
           - os: macos-15
             features: "--no-default-features"
+          - os: macos-15
+            features: "--features otel-plain-http"
           - os: macos-15
             features: "--features otel"
           - os: macos-15

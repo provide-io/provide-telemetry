@@ -8,38 +8,41 @@ use crate::errors::TelemetryError;
 use crate::sampling::Signal;
 
 pub(crate) mod adopt;
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 mod async_runtime;
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 mod bounded;
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 mod endpoint;
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 mod flush;
 #[cfg(feature = "otel-grpc")]
 mod grpc;
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 mod health_otlp;
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 pub(crate) mod logs;
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 pub(crate) mod metrics;
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 pub(crate) mod observable;
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 pub(crate) mod observable_group;
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 pub(crate) mod prometheus_reader;
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 pub(crate) mod resilient;
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 mod resource;
 #[cfg(feature = "otel")]
 mod tls;
-#[cfg(feature = "otel")]
+#[cfg(all(feature = "otel-plain-http", not(feature = "otel")))]
+#[path = "tls_plain.rs"]
+mod tls;
+#[cfg(feature = "otel-plain-http")]
 pub(crate) mod traces;
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 pub(crate) fn setup_otel(config: &TelemetryConfig) -> Result<(), TelemetryError> {
     // Build the resource once and clone for each provider (cheap — Resource
     // is internally Arc'd).
@@ -58,7 +61,7 @@ pub(crate) fn setup_otel(config: &TelemetryConfig) -> Result<(), TelemetryError>
     installed.map(|_| ())
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 fn map_exporter_build<T, E: std::fmt::Display>(
     result: Result<T, E>,
     signal: &str,
@@ -66,7 +69,7 @@ fn map_exporter_build<T, E: std::fmt::Display>(
     result.map_err(|err| TelemetryError::new(format!("OTLP {signal} exporter build failed: {err}")))
 }
 
-#[cfg(not(feature = "otel"))]
+#[cfg(not(feature = "otel-plain-http"))]
 pub(crate) fn setup_otel(_config: &TelemetryConfig) -> Result<(), TelemetryError> {
     Ok(())
 }
@@ -74,11 +77,11 @@ pub(crate) fn setup_otel(_config: &TelemetryConfig) -> Result<(), TelemetryError
 // The bounded drain/teardown primitives live in `bounded.rs`; the flush and
 // shutdown paths below and the per-signal modules reach them through these
 // re-exports.
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 pub(crate) use bounded::_reset_abandoned_workers_for_tests;
-#[cfg(all(test, feature = "otel"))]
+#[cfg(all(test, feature = "otel-plain-http"))]
 pub(crate) use bounded::drain_deadline;
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 pub(crate) use bounded::{bounded_flush, bounded_teardown};
 
 /// What one bounded drain reported.
@@ -185,7 +188,7 @@ fn note_blocking_drain() {
 pub(crate) fn flush_otel_by_signal(timeout_seconds: Option<f64>) -> SignalDrainOutcomes {
     note_blocking_drain();
 
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     {
         // Drain the three together. Evaluated one field at a time they each take
         // the caller's whole deadline in turn, so three stalled exporters spend
@@ -213,7 +216,7 @@ pub(crate) fn flush_otel_by_signal(timeout_seconds: Option<f64>) -> SignalDrainO
         })
     }
 
-    #[cfg(not(feature = "otel"))]
+    #[cfg(not(feature = "otel-plain-http"))]
     {
         let _ = timeout_seconds;
         SignalDrainOutcomes {
@@ -231,7 +234,7 @@ pub(crate) fn flush_otel_by_signal(timeout_seconds: Option<f64>) -> SignalDrainO
 /// see it. Reporting such a signal as flushed would tell a caller its records
 /// are out when they are still in the host's batch processor.
 pub(crate) fn owned_signals() -> SignalDrains {
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     {
         SignalDrains {
             logs: logs::logger_provider_installed(),
@@ -240,7 +243,7 @@ pub(crate) fn owned_signals() -> SignalDrains {
         }
     }
 
-    #[cfg(not(feature = "otel"))]
+    #[cfg(not(feature = "otel-plain-http"))]
     {
         SignalDrains {
             logs: false,
@@ -257,14 +260,14 @@ pub(crate) fn owned_signals() -> SignalDrains {
 /// that is what the emit path checks first. Reporting or using a provider for a
 /// disabled signal would claim an export path nothing is meant to reach, and
 /// would put Rust out of step with the other three facades.
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 pub(crate) fn traces_provider_effective() -> bool {
     crate::runtime::tracing_enabled_by_loaded_config()
         && (traces::tracer_provider_installed() || adopt::traces_adopted())
 }
 
 /// Metrics counterpart of [`traces_provider_effective`].
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 pub(crate) fn metrics_provider_effective() -> bool {
     crate::runtime::metrics_enabled_by_loaded_config()
         && (metrics::meter_provider_installed() || adopt::metrics_adopted())
@@ -282,7 +285,7 @@ pub(crate) fn shutdown_otel(timeout_seconds: Option<f64>) {
     note_blocking_drain();
     // Adopted providers belong to the host: drop the assertion, shut nothing down.
     adopt::release_adopted_providers();
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     {
         // A spawn refused by the OS (thread limit) falls back to tearing that
         // signal down inline instead of panicking mid-shutdown — degraded to
@@ -303,21 +306,21 @@ pub(crate) fn shutdown_otel(timeout_seconds: Option<f64>) {
         });
     }
 
-    #[cfg(not(feature = "otel"))]
+    #[cfg(not(feature = "otel-plain-http"))]
     {
         let _ = timeout_seconds;
     }
 }
 
 pub(crate) fn otel_installed() -> bool {
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     {
         traces::tracer_provider_installed()
             || metrics::meter_provider_installed()
             || logs::logger_provider_installed()
     }
 
-    #[cfg(not(feature = "otel"))]
+    #[cfg(not(feature = "otel-plain-http"))]
     {
         false
     }
@@ -335,10 +338,10 @@ pub fn _reset_otel_for_tests() {
 #[path = "mod_tests.rs"]
 mod mod_tests;
 
-#[cfg(all(test, feature = "otel"))]
+#[cfg(all(test, feature = "otel-plain-http"))]
 #[path = "bounded_flush_tests.rs"]
 mod bounded_flush_tests;
 
-#[cfg(all(test, feature = "otel"))]
+#[cfg(all(test, feature = "otel-plain-http"))]
 #[path = "async_blocking_risk_tests.rs"]
 mod async_blocking_risk_tests;

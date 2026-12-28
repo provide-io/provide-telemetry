@@ -256,11 +256,11 @@ fn main() {
         // optional deps; the harness lists this case as OTel-required and runs
         // the probe with --features otel.
         "host_provider_adoption" => {
-            #[cfg(not(feature = "otel"))]
+            #[cfg(not(feature = "otel-plain-http"))]
             {
                 panic!("host_provider_adoption requires --features otel");
             }
-            #[cfg(feature = "otel")]
+            #[cfg(feature = "otel-plain-http")]
             {
                 let install_host_provider = || {
                     opentelemetry::global::set_tracer_provider(

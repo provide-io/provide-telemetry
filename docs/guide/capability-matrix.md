@@ -85,7 +85,9 @@ Notes:
   `TelemetryBackendRegistry.MarkHostProviders(traces:, metrics:, logs:)`. The
   observable contract is identical across all five and is pinned by the
   `host_provider_adoption` runtime-probe case.
-- Rust OTLP export requires the `otel` cargo feature.
+- Rust OTLP export requires the `otel` cargo feature, or `otel-plain-http` for
+  `http://` collectors only. `otel-plain-http` has no TLS and no C dependency;
+  it refuses an `https://` endpoint or a certificate setting at setup.
 - TypeScript OTLP export requires the optional OpenTelemetry peer dependencies.
 - Python OTLP export requires the `otel` extras.
 - Go OTLP export is built into the module, but still follows fail-open setup and

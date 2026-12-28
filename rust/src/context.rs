@@ -234,7 +234,7 @@ fn swap_thread_snapshot(next: ContextSnapshot) -> ContextSnapshot {
 #[derive(Clone)]
 pub struct CapturedContext {
     snapshot: ContextSnapshot,
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     otel: opentelemetry::Context,
 }
 
@@ -242,7 +242,7 @@ pub struct CapturedContext {
 pub fn capture_context() -> CapturedContext {
     CapturedContext {
         snapshot: current_snapshot(),
-        #[cfg(feature = "otel")]
+        #[cfg(feature = "otel-plain-http")]
         otel: opentelemetry::Context::current(),
     }
 }
@@ -251,7 +251,7 @@ pub fn capture_context() -> CapturedContext {
 struct Entered<'a> {
     // Holds the displaced ambient snapshot while entered.
     slot: &'a mut ContextSnapshot,
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     _otel: opentelemetry::ContextGuard,
 }
 
@@ -273,7 +273,7 @@ impl CapturedContext {
         ENTERED_SCOPES.set(ENTERED_SCOPES.get() + 1);
         Entered {
             slot: &mut self.snapshot,
-            #[cfg(feature = "otel")]
+            #[cfg(feature = "otel-plain-http")]
             _otel: self.otel.clone().attach(),
         }
     }
@@ -313,7 +313,7 @@ impl CapturedContext {
     }
 
     /// The same context with the OpenTelemetry context replaced.
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     pub(crate) fn with_otel_context(mut self, otel: opentelemetry::Context) -> Self {
         self.otel = otel;
         self

@@ -12,6 +12,10 @@ NuGet `Provide.Telemetry` — share a version number.
 
 ### Added
 
+- **Rust: feature `otel-plain-http`**, OTLP over `http://` and the Prometheus
+  pull handler with no TLS and no C dependency, for static musl binaries.
+  `otel` is that plus TLS, as before.
+
 - **Rust: spans around async work.** `trace_async` runs a future inside a span
   whose ids are current at every poll, and passes a `Span` handle with
   `set_attribute` and `record_error`. `capture_context` carries the context

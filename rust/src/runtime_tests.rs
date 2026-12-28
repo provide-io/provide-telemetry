@@ -223,7 +223,7 @@ fn runtime_test_runtime_config_snapshot_reports_cfg_and_setup_done_from_one_read
     crate::testing::reset_telemetry_state();
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[test]
 fn runtime_test_loaded_config_controls_each_effective_signal() {
     let _guard = crate::testing::acquire_test_state_lock();
@@ -409,7 +409,7 @@ fn runtime_test_reload_runtime_from_env_covers_parse_and_drift_paths_in_unit_mod
     crate::testing::reset_telemetry_state();
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[test]
 fn runtime_test_reload_timeout_stays_frozen_when_provider_snapshot_is_live() {
     let _guard = crate::testing::acquire_test_state_lock();

@@ -3,19 +3,19 @@
 // SPDX-Comment: Part of provide-telemetry.
 //
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 use std::thread::sleep;
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 use serde_json::Value;
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[path = "support/openobserve_shared.rs"]
 mod openobserve_shared;
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 fn count_log_hits(hits: &[Value], run_id: &str, otlp_event: &str, json_event: &str) -> usize {
     hits.iter()
         .filter(|hit| {
@@ -28,14 +28,14 @@ fn count_log_hits(hits: &[Value], run_id: &str, otlp_event: &str, json_event: &s
         .count()
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 fn count_trace_hits(hits: &[Value], trace_name: &str) -> usize {
     hits.iter()
         .filter(|hit| hit.get("operation_name").and_then(Value::as_str) == Some(trace_name))
         .count()
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 fn main() {
     let result = (|| -> Result<(), String> {
         let base_url = openobserve_shared::require_env("OPENOBSERVE_URL")?;
@@ -137,7 +137,7 @@ fn main() {
     }
 }
 
-#[cfg(not(feature = "otel"))]
+#[cfg(not(feature = "otel-plain-http"))]
 fn main() {
     eprintln!("openobserve_02_verify_ingestion requires --features otel");
     std::process::exit(1);

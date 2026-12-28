@@ -175,12 +175,12 @@ pub(super) fn emit_if_pretty(event: &LogEvent) -> Result<(), WriteFailure> {
     super::sink::write_line(&PRETTY_CAPTURE, &line)
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 pub(super) fn emit_if_otel(event: &LogEvent) {
     crate::otel::logs::emit_log(event);
 }
 
-#[cfg(not(feature = "otel"))]
+#[cfg(not(feature = "otel-plain-http"))]
 pub(super) fn emit_if_otel(_event: &LogEvent) {}
 
 #[cfg(test)]

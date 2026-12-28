@@ -175,7 +175,7 @@ fn runtime_test_reconfigure_telemetry_applies_cold_fields() {
     with_env(&[], || {
         reset_runtime();
 
-        #[cfg(not(feature = "otel"))]
+        #[cfg(not(feature = "otel-plain-http"))]
         setup_telemetry(None).expect("setup should succeed");
 
         let target = TelemetryConfig {

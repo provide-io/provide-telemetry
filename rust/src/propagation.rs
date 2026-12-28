@@ -260,12 +260,12 @@ pub fn bind_propagation_context(context: PropagationContext) -> PropagationGuard
 
 /// True when the span OpenTelemetry has as current is the one these ids name
 /// and says whether it is sampled. `None` when there is no such span.
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 fn active_span_sampled(trace_id: &str, span_id: &str) -> Option<bool> {
     crate::otel::traces::active_span_sampled(trace_id, span_id)
 }
 
-#[cfg(not(feature = "otel"))]
+#[cfg(not(feature = "otel-plain-http"))]
 fn active_span_sampled(_trace_id: &str, _span_id: &str) -> Option<bool> {
     None
 }

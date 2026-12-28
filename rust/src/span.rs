@@ -107,7 +107,7 @@ struct SpanInner {
     admitted: bool,
     ended: AtomicBool,
     record: Mutex<SpanRecord>,
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     otel: Option<opentelemetry::Context>,
 }
 
@@ -125,7 +125,7 @@ pub struct Span {
 impl Span {
     fn new(
         ids: Option<(String, String)>,
-        #[cfg(feature = "otel")] otel: Option<opentelemetry::Context>,
+        #[cfg(feature = "otel-plain-http")] otel: Option<opentelemetry::Context>,
     ) -> Self {
         let admitted = ids.is_some();
         let (trace_id, span_id) = ids.unwrap_or_default();
@@ -136,7 +136,7 @@ impl Span {
                 admitted,
                 ended: AtomicBool::new(false),
                 record: Mutex::new(SpanRecord::default()),
-                #[cfg(feature = "otel")]
+                #[cfg(feature = "otel-plain-http")]
                 otel,
             }),
         }
@@ -146,7 +146,7 @@ impl Span {
     fn refused() -> Self {
         Self::new(
             None,
-            #[cfg(feature = "otel")]
+            #[cfg(feature = "otel-plain-http")]
             None,
         )
     }
@@ -173,11 +173,11 @@ impl Span {
             return;
         }
         let stored = crate::_lock::lock(&self.inner.record).set_attribute(key, value);
-        #[cfg(feature = "otel")]
+        #[cfg(feature = "otel-plain-http")]
         if let Some(otel) = &self.inner.otel {
             crate::otel::traces::set_span_attributes(otel, stored);
         }
-        #[cfg(not(feature = "otel"))]
+        #[cfg(not(feature = "otel-plain-http"))]
         let _ = stored;
     }
 
@@ -187,11 +187,11 @@ impl Span {
             return;
         }
         let message = crate::_lock::lock(&self.inner.record).record_error(error);
-        #[cfg(feature = "otel")]
+        #[cfg(feature = "otel-plain-http")]
         if let Some(otel) = &self.inner.otel {
             crate::otel::traces::record_span_error(otel, message);
         }
-        #[cfg(not(feature = "otel"))]
+        #[cfg(not(feature = "otel-plain-http"))]
         let _ = message;
     }
 
@@ -207,7 +207,7 @@ impl Span {
 
     fn end(&self) {
         self.inner.ended.store(true, Ordering::Release);
-        #[cfg(feature = "otel")]
+        #[cfg(feature = "otel-plain-http")]
         if let Some(otel) = &self.inner.otel {
             crate::otel::traces::end_span(otel);
         }
@@ -250,9 +250,9 @@ fn random_trace_id() -> String {
 /// its work runs in: the current one, with the span's ids when it was admitted.
 pub(crate) fn open_span(name: &str) -> (ActiveSpan, CapturedContext) {
     let context = capture_context();
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     let provider_live = crate::otel::traces_provider_effective();
-    #[cfg(not(feature = "otel"))]
+    #[cfg(not(feature = "otel-plain-http"))]
     let provider_live = false;
 
     let Some(ticket) = admit(name, provider_live) else {
@@ -264,7 +264,7 @@ pub(crate) fn open_span(name: &str) -> (ActiveSpan, CapturedContext) {
     };
     increment_emitted(Signal::Traces, 1);
 
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     if provider_live {
         let started = crate::otel::traces::start_span_under(name, context.snapshot());
         let ids = (started.trace_id, started.span_id);
@@ -290,7 +290,7 @@ pub(crate) fn open_span(name: &str) -> (ActiveSpan, CapturedContext) {
     let active = ActiveSpan {
         span: Span::new(
             Some((trace_id.clone(), span_id.clone())),
-            #[cfg(feature = "otel")]
+            #[cfg(feature = "otel-plain-http")]
             None,
         ),
         _ticket: Some(ticket),
@@ -417,6 +417,6 @@ where
 #[path = "span_tests.rs"]
 mod tests;
 
-#[cfg(all(test, feature = "otel"))]
+#[cfg(all(test, feature = "otel-plain-http"))]
 #[path = "span_otel_tests.rs"]
 mod otel_tests;

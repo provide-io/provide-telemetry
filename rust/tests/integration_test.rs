@@ -13,7 +13,7 @@ use provide_telemetry::{
     SamplingPolicy, Signal,
 };
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[path = "../examples/support/e2e_shared.rs"]
 mod e2e_shared;
 
@@ -61,7 +61,7 @@ fn acquire_fresh_lock() -> MutexGuard<'static, ()> {
     guard
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 fn restore_var(key: &str, previous: Option<String>) {
     match previous {
         Some(value) => std::env::set_var(key, value),
@@ -69,7 +69,7 @@ fn restore_var(key: &str, previous: Option<String>) {
     }
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[test]
 fn integration_test_e2e_tracer_provider_builds_with_http_exporter() {
     let endpoint_key = "OTEL_EXPORTER_OTLP_ENDPOINT";

@@ -60,7 +60,7 @@ pub(crate) struct HistogramPoint {
 
 /// The data of one metric, by aggregation.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(not(feature = "otel"), allow(dead_code))] // built from SDK data
+#[cfg_attr(not(feature = "otel-plain-http"), allow(dead_code))] // built from SDK data
 pub(crate) enum Points {
     Sum {
         monotonic: bool,

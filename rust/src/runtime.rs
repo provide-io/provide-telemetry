@@ -8,7 +8,7 @@ use std::sync::{OnceLock, RwLock};
 use crate::config::RuntimeOverrides;
 use crate::config::TelemetryConfig;
 use crate::errors::TelemetryError;
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 use crate::otel::otel_installed;
 use crate::policies::apply_policies;
 pub use crate::runtime_facade::{
@@ -19,7 +19,7 @@ pub use crate::runtime_facade::{
 };
 
 static ACTIVE_CONFIG: OnceLock<RwLock<Option<TelemetryConfig>>> = OnceLock::new();
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 const PROVIDER_CHANGE_RESTART_MESSAGE: &str =
     "OpenTelemetry providers already installed; restart the process for provider-changing config";
 
@@ -38,7 +38,7 @@ pub(crate) fn set_active_config(config: Option<TelemetryConfig>) {
 
 /// Resource identity fields — baked into every installed provider's `Resource`.
 /// A change here requires all live providers to be reinstalled.
-#[cfg(any(feature = "otel", test))]
+#[cfg(any(feature = "otel-plain-http", test))]
 fn identity_config_changed(current: &TelemetryConfig, target: &TelemetryConfig) -> bool {
     current.service_name != target.service_name
         || current.environment != target.environment
@@ -46,7 +46,7 @@ fn identity_config_changed(current: &TelemetryConfig, target: &TelemetryConfig) 
 }
 
 /// Logging-signal fields baked into the log exporter/provider at construction.
-#[cfg(any(feature = "otel", test))]
+#[cfg(any(feature = "otel-plain-http", test))]
 fn logging_provider_config_changed(current: &TelemetryConfig, target: &TelemetryConfig) -> bool {
     current.logging.otlp_endpoint != target.logging.otlp_endpoint
         || current.logging.otlp_headers != target.logging.otlp_headers
@@ -55,7 +55,7 @@ fn logging_provider_config_changed(current: &TelemetryConfig, target: &Telemetry
 }
 
 /// Tracing-signal fields baked into the span exporter/provider at construction.
-#[cfg(any(feature = "otel", test))]
+#[cfg(any(feature = "otel-plain-http", test))]
 fn tracing_provider_config_changed(current: &TelemetryConfig, target: &TelemetryConfig) -> bool {
     current.tracing.enabled != target.tracing.enabled
         || current.tracing.otlp_endpoint != target.tracing.otlp_endpoint
@@ -66,7 +66,7 @@ fn tracing_provider_config_changed(current: &TelemetryConfig, target: &Telemetry
 
 /// Metrics-signal fields baked into the metric exporter/PeriodicReader, the
 /// Prometheus pull reader and the listener at construction.
-#[cfg(any(feature = "otel", test))]
+#[cfg(any(feature = "otel-plain-http", test))]
 fn metrics_provider_config_changed(current: &TelemetryConfig, target: &TelemetryConfig) -> bool {
     current.metrics.enabled != target.metrics.enabled
         || current.metrics.otlp_endpoint != target.metrics.otlp_endpoint
@@ -125,7 +125,7 @@ fn compute_cold_drift(current: &TelemetryConfig, fresh: &TelemetryConfig) -> Vec
 /// defaults on — a host that installs its own SDK and never calls setup must
 /// still be reported as exporting. Matches the Python, Go and TypeScript rule
 /// (see `behavioral_parity.provider_adoption_reporting` in the spec).
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 pub(crate) fn tracing_enabled_by_loaded_config() -> bool {
     // match, not is_none_or: that is stable since 1.82 and the crate's MSRV is 1.81.
     match crate::_lock::rwlock_read(active_config()).as_ref() {
@@ -135,7 +135,7 @@ pub(crate) fn tracing_enabled_by_loaded_config() -> bool {
 }
 
 /// Metrics counterpart of [`tracing_enabled_by_loaded_config`].
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 pub(crate) fn metrics_enabled_by_loaded_config() -> bool {
     match crate::_lock::rwlock_read(active_config()).as_ref() {
         Some(cfg) => cfg.metrics.enabled,
@@ -153,14 +153,14 @@ pub fn get_runtime_status() -> RuntimeStatus {
     let (cfg, setup_done) = runtime_config_snapshot();
     let cfg = runtime_config_or_default(cfg);
 
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     let providers = SignalStatus {
         logs: crate::otel::logs::logger_provider_installed(),
         traces: crate::otel::traces_provider_effective(),
         metrics: crate::otel::metrics_provider_effective(),
     };
 
-    #[cfg(not(feature = "otel"))]
+    #[cfg(not(feature = "otel-plain-http"))]
     let providers = SignalStatus {
         logs: false,
         traces: false,
@@ -190,7 +190,7 @@ pub fn update_runtime_config(
     let logging_override = overrides.logging.clone();
     // Read once, outside the config lock: the provider slot has its own lock
     // and this avoids nesting the two.
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     let log_provider_live = crate::otel::logs::logger_provider_installed();
     let next = {
         let mut guard = crate::_lock::rwlock_write(active_config());
@@ -209,7 +209,7 @@ pub fn update_runtime_config(
         // never sends to — reject instead, exactly as Python's
         // `update_runtime_config` and this crate's `reconfigure_telemetry` do.
         // `reload_runtime_from_env` freezes the same fields for the same reason.
-        #[cfg(feature = "otel")]
+        #[cfg(feature = "otel-plain-http")]
         if log_provider_live && logging_provider_config_changed(&current, &next) {
             return Err(TelemetryError::from(
                 crate::errors::ProviderImmutableError::new(
@@ -219,7 +219,7 @@ pub fn update_runtime_config(
                 ),
             ));
         }
-        #[cfg(not(feature = "otel"))]
+        #[cfg(not(feature = "otel-plain-http"))]
         let _ = &current;
         *guard = Some(next.clone());
         next
@@ -266,7 +266,7 @@ pub fn reload_runtime_from_env() -> Result<TelemetryConfig, TelemetryError> {
     // snapshot always agree (no split-brain).
     #[allow(unused_mut)] // `mut` is only exercised when the `otel` feature is enabled
     let mut hot_exporter = fresh.exporter;
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     {
         if crate::otel::logs::logger_provider_installed() {
             hot_exporter.logs_timeout_seconds = current.exporter.logs_timeout_seconds;
@@ -286,7 +286,7 @@ pub fn reload_runtime_from_env() -> Result<TelemetryConfig, TelemetryError> {
     // diverge from the installed exporter.
     #[allow(unused_mut)] // `mut` is only exercised when the `otel` feature is enabled
     let mut hot_logging = fresh.logging.clone();
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     {
         if crate::otel::logs::logger_provider_installed() {
             hot_logging.otlp_endpoint = current.logging.otlp_endpoint.clone();
@@ -360,7 +360,7 @@ pub fn reconfigure_telemetry(
         },
     };
 
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     if let Some(current) = get_runtime_config() {
         if otel_installed() {
             let logs_live = crate::otel::logs::logger_provider_installed();

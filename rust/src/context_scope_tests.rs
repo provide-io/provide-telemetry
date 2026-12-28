@@ -335,7 +335,7 @@ fn context_scope_test_siblings_joined_in_one_task_are_isolated() {
     assert_eq!(right, vec![(expected("right"), Some(json!("right"))); 5]);
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[test]
 fn context_scope_test_scope_and_run_attach_the_captured_otel_context() {
     use opentelemetry::Context as OtelContext;
