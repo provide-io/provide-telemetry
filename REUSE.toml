@@ -65,6 +65,8 @@ path = [
   "typescript/CHANGELOG.md",
   "go/CHANGELOG.md",
   "rust/CHANGELOG.md",
+  "rust/examples/async_service/.gitignore",
+  "rust/examples/async_service/Cargo.lock",
   "csharp/CHANGELOG.md",
   "go/LICENSE",
   "go/README.md",

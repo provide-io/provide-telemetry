@@ -18,6 +18,12 @@ they contained.
   `OTEL_EXPORTER_OTLP_*CERTIFICATE` or `*CLIENT_KEY` setting, is refused at
   setup with a message that names the `otel` feature. `otel` is now
   `otel-plain-http` plus TLS and behaves as before.
+- `examples/async_service/`: an axum service with a request span from the
+  incoming `traceparent`, context in spawned and blocking work, outgoing trace
+  headers, RED metrics by route template and a `/metrics` route. A test runs it
+  against an in-process OTLP receiver. The guide is
+  `docs/guide/rust-async-service.md`.
+
 - `capture_context`, `CapturedContext::scope` and `CapturedContext::run`: carry
   the bound fields, session id and trace ids into `tokio::spawn`,
   `spawn_blocking` or any other executor. A scoped future has its own context at
