@@ -467,6 +467,16 @@ Hot-path benchmarks (`benches/hot_path.rs`) run on every CI push as the
 the gate's design (5x default tolerance, OS-tagged baselines) and how to
 seed or refresh entries.
 
+`benches/async_service.rs` measures what an async service pays per request and
+is not part of the CI gate: context reads and binds inside 1, 8 and 64
+concurrent tokio tasks, one event with four fields, a counter and a histogram
+update with three labels, a sync and an async span, and trace headers in and
+out.
+
+```bash
+cargo bench --bench async_service
+```
+
 ## Mutation testing
 
 Rust changes are gated by a complete all-feature `cargo-mutants` sweep with
