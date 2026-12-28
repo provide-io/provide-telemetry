@@ -8,14 +8,19 @@
 //! "OTel SDK behind our policy gates" architecture: callers continue
 //! to go through `tracer::trace()` (which gates on consent / sampling /
 //! backpressure first); when a tracer provider is present
-//! `tracer::trace()` invokes [`start_span`] from this module instead
-//! of producing a noop span.
+//! the span lifecycle in `crate::span` calls [`start_span_under`] from this
+//! module instead of producing a fallback span.
 
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use std::str::FromStr;
+
 use opentelemetry::global;
-use opentelemetry::trace::{Span, Tracer};
+use opentelemetry::trace::{
+    Span, SpanContext, SpanId, Status, TraceContextExt, TraceFlags, TraceId, TraceState, Tracer,
+};
+use opentelemetry::{Context, KeyValue};
 #[cfg(feature = "otel-grpc")]
 use opentelemetry_otlp::WithTonicConfig;
 use opentelemetry_otlp::{Protocol, RetryPolicy, SpanExporter, WithExportConfig, WithHttpConfig};
@@ -24,8 +29,9 @@ use opentelemetry_sdk::trace::{Sampler, SdkTracerProvider};
 use opentelemetry_sdk::Resource;
 
 use crate::config::TelemetryConfig;
-use crate::context::{set_trace_context_internal, ContextGuard};
+use crate::context::ContextSnapshot;
 use crate::errors::TelemetryError;
+use crate::propagation::{bound_sampled, is_w3c_id};
 
 use super::async_runtime::ProvideTokioRuntime;
 use super::endpoint::{resolve_protocol, validate_optional_endpoint, OtlpProtocol};
@@ -135,7 +141,7 @@ pub(crate) fn sdk_trace_sampler(rate: f64) -> Sampler {
 }
 
 /// Build and register the SDK `TracerProvider`. After this returns
-/// `Ok`, [`start_span`] produces real OTel spans backed by the
+/// `Ok`, [`start_span_under`] produces real OTel spans backed by the
 /// installed batch processor.
 ///
 /// Honours `cfg.exporter.traces_fail_open`: if exporter construction
@@ -225,37 +231,108 @@ pub(crate) fn tracer_provider_installed() -> bool {
     crate::_lock::lock(tracer_provider_slot()).is_some()
 }
 
-/// Wraps an OTel boxed span + the trace-context guard so that on drop
-/// the span ends and the previous trace context is restored.
-pub(crate) struct OtelSpanGuard {
-    // BoxedSpan ends itself on drop. Keep it before the context guard so the
-    // SDK observes the active facade context through the complete span life.
-    _span: global::BoxedSpan,
-    _context_guard: ContextGuard,
-    // Exposed for tests / future callers; not read by the trace() entry
-    // point itself, hence the allow(dead_code).
-    #[allow(dead_code)]
+/// A span the SDK started, inside the context that makes it current.
+pub(crate) struct StartedSpan {
+    pub context: Context,
     pub trace_id: String,
-    #[allow(dead_code)]
     pub span_id: String,
 }
 
-/// Start a span via the installed global `TracerProvider`. Populates
-/// our trace-context contextvars so that downstream `log_event()`
-/// calls correlate to the same trace_id / span_id.
-pub(crate) fn start_span(name: &str) -> OtelSpanGuard {
+/// The remote parent the bound trace ids describe, when they are W3C ids. The
+/// sampled flag and the tracestate come from the bound inbound headers.
+fn bound_span_context(snapshot: &ContextSnapshot) -> Option<SpanContext> {
+    let trace_id = snapshot
+        .trace_id
+        .as_deref()
+        .filter(|id| is_w3c_id(id, 32))?;
+    let span_id = snapshot.span_id.as_deref().filter(|id| is_w3c_id(id, 16))?;
+    let flags = if bound_sampled(snapshot, trace_id) {
+        TraceFlags::SAMPLED
+    } else {
+        TraceFlags::NOT_SAMPLED
+    };
+    let trace_state = snapshot
+        .fields
+        .get("tracestate")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|header| TraceState::from_str(header).ok())
+        .unwrap_or_default();
+    Some(SpanContext::new(
+        TraceId::from_hex(trace_id).expect("validated trace id"),
+        SpanId::from_hex(span_id).expect("validated span id"),
+        flags,
+        true,
+        trace_state,
+    ))
+}
+
+/// The context a new span is a child of.
+///
+/// The bound trace ids decide, because they are what log records are stamped
+/// with. When they name the span OpenTelemetry has as current, that span is
+/// the parent. When they name another one (bound from inbound headers, or set
+/// by hand) it becomes a remote parent. When there are none, whatever
+/// OpenTelemetry has as current is the parent.
+fn parent_context(snapshot: &ContextSnapshot) -> Context {
+    let current = Context::current();
+    let Some(bound) = bound_span_context(snapshot) else {
+        return current;
+    };
+    let is_current = {
+        let active = current.span();
+        let active = active.span_context();
+        active.trace_id() == bound.trace_id() && active.span_id() == bound.span_id()
+    };
+    if is_current {
+        return current;
+    }
+    current.with_remote_span_context(bound)
+}
+
+/// Start a span via the global `TracerProvider`, as a child of what
+/// `snapshot` and the current OpenTelemetry context make current.
+pub(crate) fn start_span_under(name: &str, snapshot: &ContextSnapshot) -> StartedSpan {
+    let parent = parent_context(snapshot);
     let tracer = global::tracer("provide.telemetry");
-    let span = tracer.start(name.to_string());
-    let span_context = span.span_context();
-    let trace_id = format!("{}", span_context.trace_id());
-    let span_id = format!("{}", span_context.span_id());
-    let context_guard = set_trace_context_internal(Some(trace_id.clone()), Some(span_id.clone()));
-    OtelSpanGuard {
-        _span: span,
-        _context_guard: context_guard,
+    let span = tracer.start_with_context(name.to_string(), &parent);
+    let trace_id = span.span_context().trace_id().to_string();
+    let span_id = span.span_context().span_id().to_string();
+    StartedSpan {
+        context: parent.with_span(span),
         trace_id,
         span_id,
     }
+}
+
+pub(crate) fn set_span_attributes(context: &Context, attributes: Vec<(String, String)>) {
+    let span = context.span();
+    for (key, value) in attributes {
+        span.set_attribute(KeyValue::new(key, value));
+    }
+}
+
+pub(crate) fn record_span_error(context: &Context, message: String) {
+    let span = context.span();
+    span.add_event(
+        "exception",
+        vec![KeyValue::new("exception.message", message.clone())],
+    );
+    span.set_status(Status::error(message));
+}
+
+/// End the span. Clones of the context may outlive it; the span does not.
+pub(crate) fn end_span(context: &Context) {
+    context.span().end();
+}
+
+/// Whether the span OpenTelemetry has as current is sampled, when it is the
+/// span these ids name.
+pub(crate) fn active_span_sampled(trace_id: &str, span_id: &str) -> Option<bool> {
+    let current = Context::current();
+    let active = current.span();
+    let active = active.span_context();
+    (active.trace_id().to_string() == trace_id && active.span_id().to_string() == span_id)
+        .then(|| active.is_sampled())
 }
 
 #[cfg(test)]

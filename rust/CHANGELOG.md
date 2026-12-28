@@ -15,6 +15,27 @@ they contained.
   the bound fields, session id and trace ids into `tokio::spawn`,
   `spawn_blocking` or any other executor. A scoped future has its own context at
   every poll, so futures joined inside one task no longer share one.
+- `trace_async`: a span around a future. Its ids are current at every poll, on
+  whichever thread polls, and it ends once on completion, on drop or on panic.
+- `Span`, the handle `trace_async` passes to its closure, with `set_attribute`
+  and `record_error`. Both apply input hardening, the PII rules, secret
+  detection, the classification policy and the cardinality limits, and reach
+  the OpenTelemetry span when a tracer provider is live.
+- `NoopSpan::set_attribute` and `NoopSpan::record_error` now store what they
+  are given, after the same policies; `NoopSpan::attributes` and
+  `NoopSpan::error` read it back.
+- `inject_traceparent` and `outgoing_propagation_context`: W3C `traceparent`
+  and `tracestate` for the current span, for outgoing requests. The result
+  passes `extract_w3c_context` unchanged.
+
+### Changed
+
+- A span started with a live tracer provider is now a child of the current
+  span, or of the remote parent bound with `bind_propagation_context`. Before,
+  every `trace` call started a new trace.
+- Without a live tracer provider a span keeps the bound trace id when it is a
+  W3C trace id, and its span id is random instead of taken from a counter.
+  Before, every `trace` call replaced the trace id.
 
 ## [0.12.0] — 2026-12-26
 

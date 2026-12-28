@@ -292,10 +292,37 @@ impl CapturedContext {
         }
     }
 
+    /// [`scope`](Self::scope), with the future made inside the context.
+    pub(crate) fn scope_with<F: Future>(mut self, make: impl FnOnce() -> F) -> ContextScope<F> {
+        let future = {
+            let _entered = self.enter();
+            make()
+        };
+        self.scope(future)
+    }
+
     /// Call `callback` in this context, on the current thread.
     pub fn run<T>(mut self, callback: impl FnOnce() -> T) -> T {
         let _entered = self.enter();
         callback()
+    }
+
+    /// The same context with the trace ids replaced.
+    pub(crate) fn with_trace_ids(mut self, trace_id: String, span_id: String) -> Self {
+        self.snapshot.trace_id = Some(trace_id);
+        self.snapshot.span_id = Some(span_id);
+        self
+    }
+
+    /// The same context with the OpenTelemetry context replaced.
+    #[cfg(feature = "otel")]
+    pub(crate) fn with_otel_context(mut self, otel: opentelemetry::Context) -> Self {
+        self.otel = otel;
+        self
+    }
+
+    pub(crate) fn snapshot(&self) -> &ContextSnapshot {
+        &self.snapshot
     }
 }
 

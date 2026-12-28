@@ -5,24 +5,18 @@
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 
-use crate::backpressure::{release, try_acquire, QueueTicket};
-use crate::consent::should_allow;
 use crate::context::{set_trace_context_internal, trace_snapshot, ContextGuard};
-use crate::health::increment_emitted;
-use crate::sampling::{should_sample, Signal};
+use crate::span::{open_span, SpanRecord};
 
+/// The span [`Tracer::start_span`] returns: generated ids, current until it
+/// is dropped, never exported.
 pub struct NoopSpan {
     trace_id: String,
     span_id: String,
+    record: Mutex<SpanRecord>,
     guard: Option<ContextGuard>,
-}
-
-struct ActiveTrace {
-    ticket: Option<QueueTicket>,
-    noop_span: Option<NoopSpan>,
-    #[cfg(feature = "otel")]
-    otel_span: Option<crate::otel::traces::OtelSpanGuard>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,6 +44,7 @@ impl Tracer {
         NoopSpan {
             trace_id,
             span_id,
+            record: Mutex::new(SpanRecord::default()),
             guard: Some(guard),
         }
     }
@@ -87,59 +82,17 @@ pub fn get_trace_context() -> BTreeMap<String, Option<String>> {
     ])
 }
 
-fn begin_trace(name: &str) -> Option<ActiveTrace> {
-    if !should_allow("traces", None) {
-        return None;
-    }
-    // Live OTel provider: SDK ParentBased(TraceIdRatioBased) is authoritative —
-    // skip facade should_sample to avoid double-sampling. Noop path still gates.
-    //
-    // "Effective" covers both our own installed provider and one the host asked
-    // us to adopt via adopt_global_providers(). Python and TypeScript detect a
-    // host's provider by probing the global; Rust cannot — opentelemetry 0.31's
-    // global::tracer_provider() returns an opaque GlobalTracerProvider with no
-    // way to tell a live provider from the no-op — so the host asserts it and
-    // we honour the assertion here and in the emit path below.
-    #[cfg(feature = "otel")]
-    let otel_live = crate::otel::traces_provider_effective();
-    #[cfg(not(feature = "otel"))]
-    let otel_live = false;
-    if !otel_live && !should_sample(Signal::Traces, Some(name)).unwrap_or(true) {
-        return None;
-    }
-    let ticket = try_acquire(Signal::Traces)?;
-
-    // When OTel is compiled in and a TracerProvider has been installed,
-    // route through the OTel SDK so the span lands at the configured
-    // OTLP endpoint. Otherwise fall back to the noop span (which still
-    // populates the trace_id / span_id contextvars from synthetic ids).
-    #[cfg(feature = "otel")]
-    {
-        if otel_live {
-            increment_emitted(Signal::Traces, 1);
-            return Some(ActiveTrace {
-                ticket: Some(ticket),
-                noop_span: None,
-                otel_span: Some(crate::otel::traces::start_span(name)),
-            });
-        }
-    }
-
-    increment_emitted(Signal::Traces, 1);
-    Some(ActiveTrace {
-        ticket: Some(ticket),
-        noop_span: Some(tracer.start_span(name)),
-        #[cfg(feature = "otel")]
-        otel_span: None,
-    })
-}
-
+/// Run `callback` inside a span.
+///
+/// The span is a child of whatever is current: an enclosing span, or a remote
+/// parent bound with [`bind_propagation_context`](crate::bind_propagation_context).
+/// For async work use [`trace_async`](crate::trace_async).
 pub fn trace<T, F>(name: &str, callback: F) -> T
 where
     F: FnOnce() -> T,
 {
-    let _active = begin_trace(name);
-    callback()
+    let (_active, context) = open_span(name);
+    context.run(callback)
 }
 
 impl NoopSpan {
@@ -151,27 +104,33 @@ impl NoopSpan {
         &self.span_id
     }
 
-    pub fn set_attribute(&self, _key: &str, _value: &str) {}
+    /// Set an attribute, subject to the same policies as
+    /// [`Span::set_attribute`](crate::Span::set_attribute).
+    pub fn set_attribute(&self, key: &str, value: &str) {
+        crate::_lock::lock(&self.record).set_attribute(key, value);
+    }
 
-    pub fn record_error(&self, _error: &str) {}
+    /// Record an error, subject to the same policies as
+    /// [`Span::record_error`](crate::Span::record_error).
+    pub fn record_error(&self, error: &str) {
+        crate::_lock::lock(&self.record).record_error(error);
+    }
+
+    /// The attributes the span holds, as stored after the policies.
+    pub fn attributes(&self) -> BTreeMap<String, String> {
+        crate::_lock::lock(&self.record).attributes()
+    }
+
+    /// The last recorded error, as stored after the policies.
+    pub fn error(&self) -> Option<String> {
+        crate::_lock::lock(&self.record).error()
+    }
 }
 
 impl Drop for NoopSpan {
     #[cfg_attr(test, mutants::skip)] // Equivalent: Option<ContextGuard> field drops automatically with identical effect.
     fn drop(&mut self) {
         drop(self.guard.take());
-    }
-}
-
-impl Drop for ActiveTrace {
-    #[cfg_attr(test, mutants::skip)] // Equivalent: every owned field (Option<OtelSpan>, Option<NoopSpan>, OwnedSemaphorePermit via QueueTicket) drops correctly on its own.
-    fn drop(&mut self) {
-        #[cfg(feature = "otel")]
-        drop(self.otel_span.take());
-        drop(self.noop_span.take());
-        if let Some(ticket) = self.ticket.take() {
-            release(ticket);
-        }
     }
 }
 

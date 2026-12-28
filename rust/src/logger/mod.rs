@@ -49,6 +49,7 @@ pub(crate) use stages::{pipeline_stage as report_pipeline_stage, STAGE_BACKEND};
 fn canonical_level(level: &str) -> &'static str {
     parse_level(level, LogSeverity::Info).name()
 }
+pub(crate) use processors::hardening_policy;
 use processors::process_event;
 
 #[inline(always)]

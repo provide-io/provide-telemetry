@@ -103,6 +103,51 @@ trace("db.query.ok", || {
 });
 ```
 
+Async work goes in `trace_async`. The span's ids are current at every poll of
+the future, on whichever thread polls it, and the span ends once: when the
+future completes, is dropped, or panics. The closure gets a span handle.
+Attributes and errors go through the PII rules, secret detection, the
+classification policy and the cardinality limits before they are stored.
+
+```rust
+use provide_telemetry::trace_async;
+
+let rows = trace_async("db.query", |span| async move {
+    span.set_attribute("db.system", "postgres");
+    match run_query().await {
+        Ok(rows) => rows,
+        Err(err) => {
+            span.record_error(&err.to_string());
+            Vec::new()
+        }
+    }
+})
+.await;
+```
+
+A new span is a child of whatever is current: an enclosing span, or a remote
+parent bound from inbound headers. Without a live tracer provider the span
+keeps the bound W3C trace id and gets a random span id.
+
+### Context in spawned tasks
+
+A task started with `tokio::spawn` and a closure passed to `spawn_blocking`
+start with an empty context. Capture the current one and enter it there:
+
+```rust
+use provide_telemetry::capture_context;
+
+// Async: the context is entered at every poll of the future.
+tokio::spawn(capture_context().scope(async move { handle(job).await }));
+
+// Blocking: the context is entered for the duration of the call.
+let context = capture_context();
+tokio::task::spawn_blocking(move || context.run(|| compress(bytes)));
+```
+
+Fields bound inside a scope stay inside it. `scope` also keeps futures joined
+in one task (`tokio::join!`, `select!`) from sharing one context.
+
 ### Metrics
 
 ```rust
@@ -205,6 +250,21 @@ let pc = extract_w3c_context(header("traceparent"), header("tracestate"), header
 let _propagation = bind_propagation_context(pc);
 // ... handle request; the binding is undone when `_propagation` drops ...
 ```
+
+For an outgoing request, `inject_traceparent` adds `traceparent` (and
+`tracestate` when one is bound) for the current span to any header collection
+that implements `Extend<(String, String)>`:
+
+```rust
+use provide_telemetry::inject_traceparent;
+
+let mut headers: Vec<(String, String)> = Vec::new();
+inject_traceparent(&mut headers);
+```
+
+Nothing is written when no valid trace is bound. Baggage is not written;
+`outgoing_propagation_context()` returns it, with the same two headers, for
+callees that should receive it.
 
 ### PII sanitization
 

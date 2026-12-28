@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
-use crate::context::{bind_context, ContextGuard};
+use crate::context::{bind_context, trace_snapshot, ContextGuard, ContextSnapshot};
 use crate::tracer::set_trace_context;
 
 const MAX_HEADER_LENGTH: usize = 512;
@@ -117,6 +117,32 @@ fn parse_traceparent(value: Option<&str>) -> (Option<String>, Option<String>, Op
     )
 }
 
+/// True when `value` is a W3C trace id or span id of `length` characters:
+/// lowercase hex of exactly that width, and not all zero.
+pub(crate) fn is_w3c_id(value: &str, length: usize) -> bool {
+    value.len() == length
+        && value
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        && value.bytes().any(|b| b != b'0')
+}
+
+/// The sampled flag for an outgoing or child span of `trace_id`: the one the
+/// bound inbound `traceparent` carries when it belongs to that trace, and
+/// sampled otherwise.
+pub(crate) fn bound_sampled(snapshot: &ContextSnapshot, trace_id: &str) -> bool {
+    let bound = snapshot.fields.get("traceparent").and_then(Value::as_str);
+    let (Some(raw), Some(bound_trace), _) = parse_traceparent(bound) else {
+        return true;
+    };
+    if bound_trace != trace_id {
+        return true;
+    }
+    // parse_traceparent accepted it, so it ends in two hex digits of flags.
+    let flags = u8::from_str_radix(&raw[raw.len() - 2..], 16).expect("validated hex flags");
+    flags & 0x01 == 0x01
+}
+
 /// True when every tracestate list member fits the W3C grammar: OWS, a key
 /// starting with lcalpha/digit followed by up to 255 of the spec's key
 /// characters (multi-tenant `@` included), `=`, a value of printable ASCII
@@ -153,6 +179,22 @@ fn is_tracestate_member(member: &str) -> bool {
         .all(|c| matches!(c, '\x20'..='\x2b' | '\x2d'..='\x3c' | '\x3e'..='\x7e'))
 }
 
+/// The whole tracestate check: size, member count and grammar.
+fn is_acceptable_tracestate(value: &str) -> bool {
+    value.len() <= MAX_HEADER_LENGTH
+        && value.split(',').count() <= MAX_TRACESTATE_PAIRS
+        && is_forwardable_tracestate(value)
+}
+
+/// True when a bound baggage string can go out as a header value: not empty,
+/// within the size limit, and printable ASCII only, so it cannot carry a line
+/// break into the next request.
+fn is_forwardable_baggage(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= MAX_BAGGAGE_LENGTH
+        && value.bytes().all(|b| matches!(b, 0x20..=0x7e))
+}
+
 pub fn extract_w3c_context(
     traceparent: Option<&str>,
     tracestate: Option<&str>,
@@ -160,13 +202,10 @@ pub fn extract_w3c_context(
 ) -> PropagationContext {
     let traceparent = traceparent.filter(|value| value.len() <= MAX_HEADER_LENGTH);
     let tracestate = tracestate.and_then(|value| {
-        if value.len() > MAX_HEADER_LENGTH
-            || value.split(',').count() > MAX_TRACESTATE_PAIRS
-            || !is_forwardable_tracestate(value)
-        {
-            None
-        } else {
+        if is_acceptable_tracestate(value) {
             Some(value.to_string())
+        } else {
+            None
         }
     });
     let baggage = baggage.and_then(|value| {
@@ -218,6 +257,121 @@ pub fn bind_propagation_context(context: PropagationContext) -> PropagationGuard
         context_guard,
     }
 }
+
+/// True when the span OpenTelemetry has as current is the one these ids name
+/// and says whether it is sampled. `None` when there is no such span.
+#[cfg(feature = "otel")]
+fn active_span_sampled(trace_id: &str, span_id: &str) -> Option<bool> {
+    crate::otel::traces::active_span_sampled(trace_id, span_id)
+}
+
+#[cfg(not(feature = "otel"))]
+fn active_span_sampled(_trace_id: &str, _span_id: &str) -> Option<bool> {
+    None
+}
+
+/// The W3C headers that describe the current context to the next hop.
+///
+/// `traceparent` is built from the bound trace id and span id, so inside
+/// [`trace`](crate::trace) or [`trace_async`](crate::trace_async) it names the
+/// running span and the callee's spans become its children. It is always
+/// version `00`. The sampled flag is the live OpenTelemetry span's when there
+/// is one, else the one the bound inbound `traceparent` of the same trace
+/// carried, else sampled. Other flag bits are not forwarded.
+///
+/// `tracestate` is forwarded only together with a `traceparent`, and only when
+/// it passes the checks [`extract_w3c_context`] applies. `baggage` is returned
+/// when it is a printable ASCII header value within the size limit; whether to
+/// send it to a given callee is the caller's decision, since baggage can carry
+/// data the callee should not see.
+///
+/// Nothing is returned for ids that are not W3C ids (lowercase hex, 32 and 16
+/// characters, not all zero), so the result always passes
+/// [`extract_w3c_context`] unchanged.
+///
+/// # Examples
+///
+/// ```
+/// use provide_telemetry::{
+///     bind_propagation_context, extract_w3c_context, outgoing_propagation_context,
+/// };
+///
+/// let inbound = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+/// let _bound = bind_propagation_context(extract_w3c_context(Some(inbound), None, None));
+///
+/// let outgoing = outgoing_propagation_context();
+/// assert_eq!(outgoing.traceparent.as_deref(), Some(inbound));
+/// ```
+pub fn outgoing_propagation_context() -> PropagationContext {
+    let snapshot = trace_snapshot();
+    let text = |key: &str| snapshot.fields.get(key).and_then(Value::as_str);
+    let baggage = text("baggage")
+        .filter(|value| is_forwardable_baggage(value))
+        .map(str::to_string);
+    let ids = snapshot
+        .trace_id
+        .as_deref()
+        .filter(|id| is_w3c_id(id, 32))
+        .zip(snapshot.span_id.as_deref().filter(|id| is_w3c_id(id, 16)));
+    let Some((trace_id, span_id)) = ids else {
+        return PropagationContext {
+            baggage,
+            ..PropagationContext::default()
+        };
+    };
+    let sampled = active_span_sampled(trace_id, span_id)
+        .unwrap_or_else(|| bound_sampled(&snapshot, trace_id));
+    let flags = if sampled { "01" } else { "00" };
+    PropagationContext {
+        traceparent: Some(format!("00-{trace_id}-{span_id}-{flags}")),
+        tracestate: text("tracestate")
+            .filter(|value| is_acceptable_tracestate(value))
+            .map(str::to_string),
+        baggage,
+        trace_id: Some(trace_id.to_string()),
+        span_id: Some(span_id.to_string()),
+    }
+}
+
+/// Add `traceparent`, and `tracestate` when one is bound, to outgoing request
+/// headers. Existing entries under those names are replaced in a map and
+/// followed by the new ones in a list. Nothing is written when no valid trace
+/// is bound. Baggage is never written: read it from
+/// [`outgoing_propagation_context`] for callees that should receive it.
+///
+/// # Examples
+///
+/// ```
+/// use std::collections::HashMap;
+///
+/// use provide_telemetry::{inject_traceparent, trace};
+///
+/// let headers = trace("checkout.call_inventory", || {
+///     let mut headers: HashMap<String, String> = HashMap::new();
+///     inject_traceparent(&mut headers);
+///     headers
+/// });
+/// assert!(headers["traceparent"].starts_with("00-"));
+/// ```
+pub fn inject_traceparent<H>(headers: &mut H)
+where
+    H: Extend<(String, String)>,
+{
+    let outgoing = outgoing_propagation_context();
+    let named = [
+        ("traceparent", outgoing.traceparent),
+        ("tracestate", outgoing.tracestate),
+    ];
+    headers.extend(
+        named
+            .into_iter()
+            .filter_map(|(name, value)| Some((name.to_string(), value?))),
+    );
+}
+
+#[cfg(test)]
+#[path = "propagation_inject_tests.rs"]
+mod inject_tests;
 
 #[cfg(test)]
 mod tests {

@@ -163,19 +163,19 @@ fn install_with_bad_endpoint_succeeds_when_fail_open() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn install_with_unreachable_endpoint_succeeds_and_start_span_emits_real_ids() {
+async fn install_with_unreachable_endpoint_succeeds_and_start_span_under_emits_real_ids() {
     let _guard = reset_traces_test_state();
     let mut cfg = test_config();
     cfg.tracing.otlp_endpoint = Some("http://127.0.0.1:1/never".to_string());
     cfg.exporter.traces_fail_open = true;
     let resource = super::super::resource::build_resource(&cfg);
     install_tracer_provider(&cfg, resource).expect("install must succeed under fail_open");
-    let guard = start_span("test.span");
+    let guard = start_span_under("test.span", &ContextSnapshot::default());
     assert_eq!(guard.trace_id.len(), 32, "OTel trace_id is 16 bytes hex");
     assert_eq!(guard.span_id.len(), 16, "OTel span_id is 8 bytes hex");
     assert!(guard.trace_id.chars().all(|c| c.is_ascii_hexdigit()));
     assert!(guard.span_id.chars().all(|c| c.is_ascii_hexdigit()));
-    drop(guard);
+    end_span(&guard.context);
     shutdown_tracer_provider(None);
 }
 
@@ -191,9 +191,9 @@ async fn install_with_sample_rate_zero_still_installs_provider() {
     let installed = install_tracer_provider(&cfg, resource).expect("rate-0 install must succeed");
     assert!(installed);
     assert!(tracer_provider_installed());
-    let guard = start_span("dropped.span");
+    let guard = start_span_under("dropped.span", &ContextSnapshot::default());
     assert_eq!(guard.trace_id.len(), 32);
-    drop(guard);
+    end_span(&guard.context);
     shutdown_tracer_provider(None);
 }
 
@@ -267,7 +267,7 @@ fn build_exporter_rejects_invalid_grpc_endpoint_scheme() {
 }
 
 #[test]
-fn dropping_otel_span_guard_ends_the_sdk_span() {
+fn end_span_ends_the_sdk_span() {
     let _guard = reset_traces_test_state();
     let ended = Arc::new(AtomicUsize::new(0));
     let provider = SdkTracerProvider::builder()
@@ -277,8 +277,9 @@ fn dropping_otel_span_guard_ends_the_sdk_span() {
         .build();
     opentelemetry::global::set_tracer_provider(provider);
 
-    let guard = start_span("unit.span");
-    drop(guard);
+    let started = start_span_under("unit.span", &ContextSnapshot::default());
+    assert_eq!(ended.load(Ordering::SeqCst), 0);
+    end_span(&started.context);
     assert_eq!(ended.load(Ordering::SeqCst), 1);
 
     opentelemetry::global::set_tracer_provider(SdkTracerProvider::builder().build());

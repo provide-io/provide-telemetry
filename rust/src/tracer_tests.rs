@@ -6,9 +6,11 @@ use super::*;
 use rstest::rstest;
 use std::collections::BTreeMap;
 
-use crate::backpressure::{_reset_backpressure_for_tests, set_queue_policy, QueuePolicy};
+use crate::backpressure::{
+    _reset_backpressure_for_tests, release, set_queue_policy, try_acquire, QueuePolicy,
+};
 use crate::health::get_health_snapshot;
-use crate::sampling::{_reset_sampling_for_tests, set_sampling_policy, SamplingPolicy};
+use crate::sampling::{_reset_sampling_for_tests, set_sampling_policy, SamplingPolicy, Signal};
 use crate::testing::{acquire_test_state_lock, reset_telemetry_state, reset_trace_context};
 
 #[test]
@@ -161,22 +163,3 @@ fn tracer_test_trace_queue_full_skips_context_and_emission() {
         "queue rejection must increment dropped traces at least once"
     );
 }
-
-#[test]
-fn tracer_test_active_trace_drop_without_ticket_is_a_noop() {
-    let _guard = acquire_test_state_lock();
-    reset_telemetry_state();
-
-    let active = ActiveTrace {
-        ticket: None,
-        noop_span: None,
-        #[cfg(feature = "otel")]
-        otel_span: None,
-    };
-
-    drop(active);
-}
-// SPDX-FileCopyrightText: Copyright (C) 2026 provide.io llc
-// SPDX-License-Identifier: Apache-2.0
-// SPDX-Comment: Part of provide-telemetry.
-//

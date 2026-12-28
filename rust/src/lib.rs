@@ -34,6 +34,7 @@ pub mod schema;
 mod secret_patterns_generated;
 mod setup;
 pub mod slo;
+pub mod span;
 #[cfg(all(test, feature = "otel"))]
 mod test_certs;
 pub mod testing;
@@ -98,7 +99,8 @@ pub use prometheus::{
 };
 pub use prometheus::{metrics_handler, render_prometheus, MetricsResponse};
 pub use propagation::{
-    bind_propagation_context, extract_w3c_context, parse_baggage, PropagationContext,
+    bind_propagation_context, extract_w3c_context, inject_traceparent,
+    outgoing_propagation_context, parse_baggage, PropagationContext,
 };
 pub use receipts::{
     canonical_json, canonical_number, emit_receipt, enable_receipts,
@@ -128,6 +130,7 @@ pub use slo::{
     classify_error, get_error_count_for_tests, get_request_count_for_tests, record_red_metrics,
     record_use_metrics, reset_slo_for_tests, slo_initialized_for_tests,
 };
+pub use span::{trace_async, Span, TraceFuture};
 pub use tracer::{
     get_trace_context, get_tracer, set_trace_context, trace, tracer, NoopSpan, Tracer,
 };

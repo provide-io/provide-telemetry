@@ -95,6 +95,14 @@ api:
     - name: set_trace_context
       kind: function
       required: true
+    - name: trace_async
+      kind: function
+      required: false
+      note: "Rust only: a span around a future, with a span handle for attributes and errors. Languages whose `trace` already wraps async functions need no separate name."
+    - name: capture_context
+      kind: function
+      required: false
+      note: "Rust only: a copy of the current context to enter in a spawned task or a blocking thread. Languages with task-inherited context (contextvars, AsyncLocalStorage, AsyncLocal, context.Context) need no equivalent."
 
   metrics:
     - name: get_meter
@@ -159,7 +167,11 @@ api:
     - name: inject_traceparent
       kind: function
       required: false
-      note: "Outbound W3C trace-context injection into a headers mapping. Prefers live OTel span context; falls back to facade contextvars. Python-first; other languages owed."
+      note: "Outbound W3C trace-context injection into a headers mapping. Prefers live OTel span context; falls back to the facade's bound trace ids. Python, C# and Rust have it; TypeScript and Go are owed. See span_context_rules.outgoing_headers."
+    - name: outgoing_propagation_context
+      kind: function
+      required: false
+      note: "The same headers as a PropagationContext value, baggage included, for callers that decide per callee what to send. Rust only so far."
 
   sampling:
     - name: get_sampling_policy
@@ -1532,6 +1544,48 @@ required_behaviors:
       Per-request state must be isolated across concurrent tasks.
       Use language-idiomatic async context (contextvars, AsyncLocalStorage,
       context.Context, etc).
+
+span_context_rules:
+  description: >
+    What a span's ids are, what it is a child of, and what goes out to the next
+    hop. Written down for Rust first; the other languages are listed under
+    `owed` where they differ.
+  fallback_ids: >
+    Without a live tracer provider a span still has ids. It keeps the bound
+    trace id when that is a W3C trace id (32 lowercase hex characters, not all
+    zero), so a remote parent bound from inbound headers and an enclosing span
+    stay one trace in the logs. Otherwise it gets a random trace id. Its span
+    id is always new and random. Both are W3C-valid, so they can be sent on.
+  parent: >
+    With a live tracer provider the bound trace ids decide the parent, because
+    they are what log records are stamped with. When they name the span the
+    SDK has as current, that span is the parent. When they name another span
+    (bound from inbound headers) it is a remote parent, with the sampled flag
+    of the bound `traceparent` and the bound `tracestate`. When no valid ids
+    are bound, the SDK's current span is the parent.
+  async_spans: >
+    A span around async work has its ids current at every poll of that work and
+    at no other time, on whichever thread polls. It ends once: on completion,
+    on cancellation, or on panic, which also records an error.
+  attributes: >
+    Span attributes and recorded errors go through input hardening, the PII
+    rules, secret detection and the classification policy like a log field,
+    then through the cardinality limits like a metric attribute, before they
+    are stored or handed to the SDK.
+  outgoing_headers: >
+    `traceparent` is `00-<trace id>-<span id>-<flags>` from the bound ids, and
+    is not produced unless both are W3C ids. The sampled flag is the live SDK
+    span's when the ids name it, else the one the bound inbound `traceparent`
+    of the same trace carried, else sampled; no other flag bit is forwarded.
+    `tracestate` goes out only with a `traceparent` and only when it passes
+    the extraction checks. Baggage is never written by `inject_traceparent`.
+    The result passes `extract_w3c_context` unchanged.
+  applicability: [rust]
+  owed:
+    python: fallback ids are all zero and a new span does not keep the bound trace id
+    typescript: no inject_traceparent; a new fallback span does not keep the bound trace id
+    go: no inject_traceparent; a new fallback span does not keep the bound trace id
+    csharp: not checked against fallback_ids and parent
 
 behavioral_parity:
   # Cross-language behavioral contracts validated by spec/behavioral_fixtures.yaml.

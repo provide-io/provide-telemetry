@@ -10,6 +10,22 @@ NuGet `Provide.Telemetry` — share a version number.
 
 ## [Unreleased]
 
+### Added
+
+- **Rust: spans around async work.** `trace_async` runs a future inside a span
+  whose ids are current at every poll, and passes a `Span` handle with
+  `set_attribute` and `record_error`. `capture_context` carries the context
+  into spawned tasks and blocking threads. `inject_traceparent` and
+  `outgoing_propagation_context` produce the outgoing W3C headers.
+
+### Changed
+
+- **Rust: spans have a parent.** With a live tracer provider a span is a child
+  of the current span or of the remote parent bound from inbound headers.
+  Without one it keeps the bound W3C trace id and gets a random span id. The
+  rules are in `spec/telemetry-api.yaml` under `span_context_rules`, with what
+  the other languages still owe.
+
 ## [0.12.0] — 2026-12-26
 
 ### Breaking
