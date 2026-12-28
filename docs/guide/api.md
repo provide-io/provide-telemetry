@@ -794,5 +794,15 @@ that drive each field.
   `clear_session_context`, `set_trace_context`, and `bind_propagation_context`
   return guard objects in Rust. Drop restores the previous snapshot.
 - `trace` is exposed as a wrapper function in Rust rather than a decorator.
+  `trace_async` is its async form: the closure receives a `Span` handle with
+  `set_attribute` and `record_error`, and the span's ids are current at every
+  poll of the future.
+- A spawned task or a blocking thread starts with an empty context in Rust.
+  `capture_context().scope(future)` and `capture_context().run(closure)` carry
+  the current one across.
+- `inject_traceparent` accepts string-keyed maps and lists of header pairs.
+  It removes previous trace headers regardless of casing when it writes a
+  valid trace parent. `outgoing_propagation_context()` returns the trace
+  headers and validated baggage as a `PropagationContext`.
 - `get_meter()` returns a fallback meter wrapper in Rust; fallback `counter()`,
   `gauge()`, and `histogram()` remain callable without OTel setup.

@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use crate::context::trace_snapshot;
+pub use crate::span::trace_async;
 use crate::tracer::Tracer;
 pub use crate::tracer::{trace_future, trace_with, SpanKind, SpanOptions};
 

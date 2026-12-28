@@ -213,7 +213,7 @@ fn cancelling_handler_and_disconnecting_during_body_each_finish_once() {
     });
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 mod sdk {
     use super::*;
     use crate::request_tests::{fixtures, http::*, sdk::Capture};
@@ -373,7 +373,7 @@ fn streaming_body_scopes_each_poll_and_finishes_on_body_error() {
         }
     }
     run(async {
-        #[cfg(feature = "otel")]
+        #[cfg(feature = "otel-plain-http")]
         let capture = crate::request_tests::sdk::Capture::start(1.);
         let app = Router::new()
             .route("/", any(|| async { Body::new(Chunked(0)) }))
@@ -404,7 +404,7 @@ fn streaming_body_scopes_each_poll_and_finishes_on_body_error() {
                 .is_none()
         );
         assert_eq!(get_health_snapshot().emitted_metrics, 1);
-        #[cfg(feature = "otel")]
+        #[cfg(feature = "otel-plain-http")]
         {
             let spans = capture.take();
             assert_eq!(spans.len(), 1);
@@ -424,7 +424,7 @@ fn streaming_body_scopes_each_poll_and_finishes_on_body_error() {
     });
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[test]
 fn public_boundary_clears_even_a_host_extracted_remote_context() {
     use opentelemetry::trace::{SpanContext, TraceContextExt};

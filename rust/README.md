@@ -184,6 +184,50 @@ Spans exclude URL credentials, queries, fragments, headers, and bodies.
 The `http.server.request.duration` and `http.client.request.duration` histograms
 record seconds independently of trace sampling. Their labels omit URL paths
 and full URLs. Existing opt-in SLO metrics are unchanged.
+Async work goes in `trace_async`. The span's ids are current at every poll of
+the future, on whichever thread polls it, and the span ends once: when the
+future completes, is dropped, or panics. The closure gets a span handle.
+Attributes and errors go through the PII rules, secret detection, the
+classification policy and the cardinality limits before they are stored.
+
+```rust
+use provide_telemetry::trace_async;
+
+let rows = trace_async("db.query", |span| async move {
+    span.set_attribute("db.system", "postgres");
+    match run_query().await {
+        Ok(rows) => rows,
+        Err(err) => {
+            span.record_error(&err.to_string());
+            Vec::new()
+        }
+    }
+})
+.await;
+```
+
+A new span is a child of whatever is current: an enclosing span, or a remote
+parent bound from inbound headers. Without a live tracer provider the span
+keeps the bound W3C trace id and gets a random span id.
+
+### Context in spawned tasks
+
+A task started with `tokio::spawn` and a closure passed to `spawn_blocking`
+start with an empty context. Capture the current one and enter it there:
+
+```rust
+use provide_telemetry::capture_context;
+
+// Async: the context is entered at every poll of the future.
+tokio::spawn(capture_context().scope(async move { handle(job).await }));
+
+// Blocking: the context is entered for the duration of the call.
+let context = capture_context();
+tokio::task::spawn_blocking(move || context.run(|| compress(bytes)));
+```
+
+Fields bound inside a scope stay inside it. `scope` also keeps futures joined
+in one task (`tokio::join!`, `select!`) from sharing one context.
 
 ### Metrics
 
@@ -288,6 +332,21 @@ let _propagation = bind_propagation_context(pc);
 // ... handle request; the binding is undone when `_propagation` drops ...
 ```
 
+For an outgoing request, `inject_traceparent` adds `traceparent` (and
+`tracestate` when one is bound) for the current span to any header collection
+that implements `Extend<(String, String)>`:
+
+```rust
+use provide_telemetry::inject_traceparent;
+
+let mut headers: Vec<(String, String)> = Vec::new();
+inject_traceparent(&mut headers);
+```
+
+Nothing is written when no valid trace is bound. Baggage is not written;
+`outgoing_propagation_context()` returns it, with the same two headers, for
+callees that should receive it.
+
 ### PII sanitization
 
 ```rust
@@ -376,12 +435,15 @@ The full list, including the Prometheus variables, is in
 | `otel` | no | Real OTLP export for traces, metrics, and logs via `opentelemetry-otlp` (HTTP/protobuf). When off, the crate provides in-process fallback instrumentation (noop tracer, in-process metrics, stderr-only logs). |
 | `tower` | no | Axum 0.8 middleware via `http_server::TelemetryLayer` |
 | `reqwest-client` | no | Asynchronous reqwest 0.13 requests via `http_client::send` |
+| `otel-plain-http` | no | The OpenTelemetry SDK with OTLP over `http://` only, and the Prometheus pull handler with labels and histogram buckets. No TLS, so no C or assembly dependency: it builds for `x86_64-unknown-linux-musl` with the Rust toolchain alone. An `https://` endpoint or a certificate setting is refused at setup. |
+| `otel` | no | `otel-plain-http` plus TLS to the collector. Real OTLP export for traces, metrics, and logs via `opentelemetry-otlp` (HTTP/protobuf). When off, the crate provides in-process fallback instrumentation (noop tracer, in-process metrics, stderr-only logs). |
 | `otel-grpc` | no | Adds gRPC transport on top of `otel`. Requires `tonic` (heavier dep tree). |
 | `prometheus-listener` | no | The standalone Prometheus listener (`PROVIDE_METRICS_PROMETHEUS_LISTEN`), with TLS (rustls) and bcrypt basic auth from the web config. Implies `otel`. |
 
 ```bash
 cargo build                                  # default (fallback-only)
-cargo build --features otel                  # + OTLP/HTTP export and the Prometheus handler
+cargo build --features otel-plain-http       # + OTLP over http:// and the Prometheus handler, no C dependency
+cargo build --features otel                  # + TLS to the collector
 cargo build --features otel-grpc             # + OTLP/gRPC transport
 cargo build --features prometheus-listener   # + standalone Prometheus listener
 ```
@@ -491,6 +553,16 @@ Hot-path benchmarks (`benches/hot_path.rs`) run on every CI push as the
 `make perf-rust`. See [`docs/internal/quality-gates.md`](../docs/internal/quality-gates.md) for
 the gate's design (5x default tolerance, OS-tagged baselines) and how to
 seed or refresh entries.
+
+`benches/async_service.rs` measures what an async service pays per request and
+is not part of the CI gate: context reads and binds inside 1, 8 and 64
+concurrent tokio tasks, one event with four fields, a counter and a histogram
+update with three labels, a sync and an async span, and trace headers in and
+out.
+
+```bash
+cargo bench --bench async_service
+```
 
 ## Mutation testing
 

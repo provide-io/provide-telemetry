@@ -91,7 +91,7 @@ fn start<B>(req: &Request<B>, options: TelemetryLayer) -> HttpTrace {
     }
     // Keep raw headers out of log fields. An existing local span owns the
     // request even when it was installed directly through the OTel API.
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     let _clear_remote = match crate::propagation::live_span() {
         // The host may already have extracted a remote parent. Only headers
         // accepted by this layer can select the remote parent of a request.

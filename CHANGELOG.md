@@ -28,6 +28,17 @@ NuGet `Provide.Telemetry` — share a version number.
 - Python fallback injection preserves an unsampled parent. TypeScript can
   continue a remote trace in the published ESM build.
 
+## [0.13.0] — Rust
+
+- The Rust request-tracing release includes Axum and reqwest adapters, span
+  links, and opt-in trace-based log sampling.
+- `trace_async` exposes a span handle for governed attributes and errors.
+  `capture_context` carries request and trace context to spawned tasks and
+  blocking threads. Console logs carry the same trace IDs as JSON logs.
+- `otel-plain-http` adds an OTLP and Prometheus build without TLS or a C
+  toolchain. The `otel` feature still includes TLS. See the
+  [Rust async service guide](docs/guide/rust-async-service.md).
+
 ## [0.12.0] — 2026-12-26
 
 ### Breaking

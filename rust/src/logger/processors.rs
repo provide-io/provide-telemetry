@@ -69,11 +69,10 @@ fn is_priority_key(key: &str) -> bool {
     )
 }
 
-/// Run the full processor chain on a LogEvent in place.
-///
-/// The order matches the Python processor chain (except sampling/consent
-/// which run before this point in `log_event()`).
-pub(super) fn process_event(event: &mut LogEvent) {
+/// The hardening limits and the PII traversal depth in force, from the
+/// runtime config, else the environment, else the defaults. Span attributes
+/// use the same ones.
+pub(crate) fn hardening_policy() -> (HardenLimits, usize) {
     let cfg = runtime_config_or_env();
     let pii_max_depth = cfg.as_ref().map_or(8, |c| c.pii_max_depth);
     let limits = HardenLimits {
@@ -83,6 +82,15 @@ pub(super) fn process_event(event: &mut LogEvent) {
         max_attr_count: cfg.as_ref().map_or(64, |c| c.security.max_attr_count),
         max_depth: cfg.as_ref().map_or(8, |c| c.security.max_nesting_depth),
     };
+    (limits, pii_max_depth)
+}
+
+/// Run the full processor chain on a LogEvent in place.
+///
+/// The order matches the Python processor chain (except sampling/consent
+/// which run before this point in `log_event()`).
+pub(super) fn process_event(event: &mut LogEvent) {
+    let (limits, pii_max_depth) = hardening_policy();
 
     // 1. DARS extraction (only when Event metadata is attached)
     extract_dars_fields(event);

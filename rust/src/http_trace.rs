@@ -82,7 +82,7 @@ impl HttpTrace {
         self.exception = Some(std::any::type_name::<E>());
     }
 
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     fn finish_span(&self) {
         use opentelemetry::{
             trace::{Status, TraceContextExt},
@@ -122,7 +122,7 @@ impl Drop for HttpTrace {
         if let Some(kind) = self.exception {
             self.labels.insert("error.type".into(), kind.to_owned());
         }
-        #[cfg(feature = "otel")]
+        #[cfg(feature = "otel-plain-http")]
         self.finish_span();
         histogram(metric, None, Some("s"))
             .with_boundaries(BOUNDARIES)

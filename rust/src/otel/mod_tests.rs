@@ -5,14 +5,14 @@
 //! Tests for the OTel facade in `mod.rs`, split out to keep that file inside
 //! the 500-line ceiling `scripts/check_max_loc.py` enforces.
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 use super::bounded::MAX_DRAIN_SECONDS;
 use super::*;
 
 /// `Duration::from_secs_f64` panics on NaN, on ±inf, and past u64::MAX
 /// seconds. `drain_deadline` must absorb all of those rather than let a
 /// caller-supplied `timeout_seconds` abort the process from a shutdown path.
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[test]
 fn otel_test_drain_deadline_rejects_unusable_values() {
     assert_eq!(drain_deadline(f64::NAN), None);
@@ -24,7 +24,7 @@ fn otel_test_drain_deadline_rejects_unusable_values() {
 /// caller porting `flush(0)` from either must not get an unbounded
 /// synchronous drain here instead — that is the SIGTERM hang the timeout
 /// parameter exists to prevent.
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[test]
 fn otel_test_drain_deadline_treats_non_positive_values_as_a_zero_budget() {
     assert_eq!(drain_deadline(0.0), Some(std::time::Duration::ZERO));
@@ -35,7 +35,7 @@ fn otel_test_drain_deadline_treats_non_positive_values_as_a_zero_budget() {
     );
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[test]
 fn otel_test_drain_deadline_passes_through_and_clamps() {
     assert_eq!(
@@ -56,7 +56,7 @@ fn otel_test_drain_deadline_passes_through_and_clamps() {
 
 /// The whole point of the guard: these arguments used to panic inside
 /// `shutdown_telemetry`, aborting the process instead of draining.
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[test]
 fn otel_test_bounded_flush_survives_a_non_finite_caller_timeout() {
     assert_eq!(
@@ -90,19 +90,19 @@ fn otel_test_worst_outcome_ranks_timeout_over_failure_over_drained() {
     assert_eq!(outcomes(Drained, Drained, Failed).worst(), Failed);
 }
 
-#[cfg(not(feature = "otel"))]
+#[cfg(not(feature = "otel-plain-http"))]
 #[test]
 fn otel_test_installed_for_tests_is_false_without_feature() {
     assert!(!otel_installed_for_tests());
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[test]
 fn otel_test_installed_for_tests_matches_runtime_state_with_feature() {
     assert_eq!(otel_installed_for_tests(), otel_installed());
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[test]
 fn setup_otel_surfaces_tracer_exporter_errors() {
     let _guard = crate::testing::acquire_test_state_lock();
@@ -118,7 +118,7 @@ fn setup_otel_surfaces_tracer_exporter_errors() {
     crate::testing::reset_telemetry_state();
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[test]
 fn setup_otel_surfaces_meter_exporter_errors_after_traces_short_circuit() {
     let _guard = crate::testing::acquire_test_state_lock();
@@ -136,7 +136,7 @@ fn setup_otel_surfaces_meter_exporter_errors_after_traces_short_circuit() {
     crate::testing::reset_telemetry_state();
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[test]
 fn setup_otel_surfaces_logger_exporter_errors_after_other_signals_short_circuit() {
     let _guard = crate::testing::acquire_test_state_lock();
@@ -154,7 +154,7 @@ fn setup_otel_surfaces_logger_exporter_errors_after_other_signals_short_circuit(
     crate::testing::reset_telemetry_state();
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[test]
 fn map_exporter_build_formats_signal_specific_errors() {
     let err = map_exporter_build::<(), _>(Err("boom"), "logs")
@@ -165,7 +165,7 @@ fn map_exporter_build_formats_signal_specific_errors() {
 // Kills: `||` -> `&&` in otel_installed. With AND, installing only one of the
 // three providers makes otel_installed() return false; with OR (the original)
 // any one provider is sufficient.
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn otel_installed_returns_true_when_only_tracer_provider_is_installed() {
     let _guard = crate::testing::acquire_test_state_lock();
@@ -186,7 +186,7 @@ async fn otel_installed_returns_true_when_only_tracer_provider_is_installed() {
     crate::testing::reset_telemetry_state();
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn otel_installed_returns_true_when_only_logger_provider_is_installed() {
     let _guard = crate::testing::acquire_test_state_lock();

@@ -30,17 +30,21 @@ jobs:
       fail-fast: true
       matrix:
         os: [ubuntu-24.04, windows-2025, macos-15]
-        features: ["", "--no-default-features", "--features otel", "--features otel-grpc"]
+        features: ["", "--no-default-features", "--features otel-plain-http", "--features otel", "--features otel-grpc"]
         exclude:
           # Full feature matrix on Linux; default-only on Windows/macOS to keep CI cost bounded.
           - os: windows-2025
             features: "--no-default-features"
+          - os: windows-2025
+            features: "--features otel-plain-http"
           - os: windows-2025
             features: "--features otel"
           - os: windows-2025
             features: "--features otel-grpc"
           - os: macos-15
             features: "--no-default-features"
+          - os: macos-15
+            features: "--features otel-plain-http"
           - os: macos-15
             features: "--features otel"
           - os: macos-15
@@ -79,6 +83,33 @@ jobs:
       # this proves they run.
       - name: Run telemetry examples
         run: bash ci/run-rust-example-smoke.sh
+
+  # The feature set without TLS must stay free of C and assembly, or a static
+  # musl binary stops building on a machine with only the Rust toolchain. The
+  # runner has no musl C compiler, so a C dependency fails this build; the
+  # cargo tree check names it. The example service is built and tested here
+  # because it is a package of its own, outside the crate's test targets.
+  static-musl:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: rust/examples/async_service
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v6
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable@2026-04-18
+        with:
+          toolchain: stable
+          targets: x86_64-unknown-linux-musl
+      - name: No -sys crate in the plain-HTTP feature set
+        run: |
+          if cargo tree --locked --target x86_64-unknown-linux-musl -e normal,build --prefix none | grep -E -- '-sys v'; then
+            echo "a -sys crate entered the otel-plain-http dependency tree" >&2
+            exit 1
+          fi
+      - name: Test the example service
+        run: cargo test --locked
+      - name: Build the example service as a static binary
+        run: cargo build --locked --release --target x86_64-unknown-linux-musl
 
   coverage:
     runs-on: ubuntu-24.04

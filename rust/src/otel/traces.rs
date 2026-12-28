@@ -8,14 +8,14 @@
 //! "OTel SDK behind our policy gates" architecture: callers continue
 //! to go through `tracer::trace()` (which gates on consent / sampling /
 //! backpressure first); when a tracer provider is present
-//! `tracer::trace()` invokes [`start_span`] from this module instead
-//! of producing a noop span.
+//! the span lifecycle in `crate::span` calls [`start_span`] from this
+//! module instead of producing a fallback span.
 
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use opentelemetry::global;
-use opentelemetry::trace::{SpanContext, TraceContextExt, Tracer};
+use opentelemetry::trace::{SpanContext, Status, TraceContextExt, Tracer};
 use opentelemetry::{Context, KeyValue, SpanId, TraceFlags, TraceId};
 #[cfg(feature = "otel-grpc")]
 use opentelemetry_otlp::WithTonicConfig;
@@ -251,14 +251,46 @@ fn attribute((key, value): (String, serde_json::Value)) -> KeyValue {
     }
 }
 
-/// Supply an explicit remote parent for the first span after a bind. Nested
-/// spans use the attached local context, preserving the full parent chain.
+fn explicitly_bound_parent(bindings: &Bindings) -> Option<crate::propagation::TraceParent> {
+    use crate::propagation::{valid_id, TraceParent};
+    let trace_id = bindings
+        .snapshot
+        .trace_id
+        .as_ref()
+        .filter(|id| valid_id(id, 32))?;
+    let span_id = bindings
+        .snapshot
+        .span_id
+        .as_ref()
+        .filter(|id| valid_id(id, 16))?;
+    let inbound = bindings
+        .remote
+        .as_ref()
+        .filter(|remote| &remote.trace_id == trace_id);
+    Some(TraceParent {
+        trace_id: trace_id.clone(),
+        span_id: span_id.clone(),
+        flags: inbound.map_or(1, |remote| remote.flags),
+        tracestate: inbound.and_then(|remote| remote.tracestate.clone()),
+    })
+}
+
+/// Use an explicit parent for the first span after a bind. Nested spans use
+/// the attached local context unless the caller explicitly binds new IDs.
 pub(crate) fn start_span(name: &str, options: SpanOptions, bindings: &Bindings) -> Context {
     use opentelemetry::trace::SpanKind as Kind;
     let mut parent = Context::current();
     if !bindings.local {
-        if let Some(remote) = &bindings.remote {
-            parent = parent.with_remote_span_context(remote_context(remote));
+        if let Some(bound) = explicitly_bound_parent(bindings) {
+            let remote = remote_context(&bound);
+            let is_current = {
+                let span = parent.span();
+                let active = span.span_context();
+                active.trace_id() == remote.trace_id() && active.span_id() == remote.span_id()
+            };
+            if !is_current {
+                parent = parent.with_remote_span_context(remote);
+            }
         }
     }
     let tracer = global::tracer("provide.telemetry");
@@ -278,6 +310,22 @@ pub(crate) fn start_span(name: &str, options: SpanOptions, bindings: &Bindings) 
         .with_links(links)
         .with_attributes(options.attributes.into_iter().map(attribute));
     parent.with_span(tracer.build_with_context(builder, &parent))
+}
+
+pub(crate) fn set_span_attributes(context: &Context, attributes: Vec<(String, String)>) {
+    let span = context.span();
+    for (key, value) in attributes {
+        span.set_attribute(KeyValue::new(key, value));
+    }
+}
+
+pub(crate) fn record_span_error(context: &Context, message: String) {
+    let span = context.span();
+    span.add_event(
+        "exception",
+        vec![KeyValue::new("exception.message", message.clone())],
+    );
+    span.set_status(Status::error(message));
 }
 
 #[cfg(test)]

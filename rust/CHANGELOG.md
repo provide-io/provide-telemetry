@@ -9,6 +9,8 @@ they contained.
 
 ## [Unreleased]
 
+## [0.13.0] — 2026-12-28
+
 ### Changed
 
 - Spans now join a bound incoming trace. A ParentBased OpenTelemetry sampler
@@ -18,7 +20,6 @@ they contained.
 
 ### Added
 
-- `inject_traceparent` writes W3C traceparent and validated tracestate headers.
 - `trace_with` and `trace_future` accept `SpanOptions` with span kind,
   attributes, and links to other W3C traceparents.
 - Optional Axum middleware (`tower`) and a reqwest wrapper (`reqwest-client`)
@@ -26,6 +27,41 @@ they contained.
   `trust_incoming_trace` to false at public boundaries.
 - `PROVIDE_SAMPLING_LOGS_FOLLOW_TRACE` and `set_logs_follow_trace` opt logs
   into following a known trace sampling decision. The default stays off.
+
+- Feature `otel-plain-http`: the OpenTelemetry SDK with OTLP over `http://`
+  and the Prometheus pull handler, without TLS. Its dependency tree has no C or
+  assembly, so it builds for `x86_64-unknown-linux-musl` with the Rust
+  toolchain alone. An `https://` endpoint, or an
+  `OTEL_EXPORTER_OTLP_*CERTIFICATE` or `*CLIENT_KEY` setting, is refused at
+  setup with a message that names the `otel` feature. `otel` is now
+  `otel-plain-http` plus TLS and behaves as before.
+- `examples/async_service/`: an axum service with a request span from the
+  incoming `traceparent`, context in spawned and blocking work, outgoing trace
+  headers, RED metrics by route template and a `/metrics` route. A test runs it
+  against an in-process OTLP receiver. The guide is
+  `docs/guide/rust-async-service.md`.
+
+- `capture_context`, `CapturedContext::scope` and `CapturedContext::run`: carry
+  the bound fields, session id and trace ids into `tokio::spawn`,
+  `spawn_blocking` or any other executor. A scoped future has its own context at
+  every poll, so futures joined inside one task no longer share one.
+- `trace_async`: a span around a future. Its ids are current at every poll, on
+  whichever thread polls, and it ends once on completion, on drop or on panic.
+- `Span`, the handle `trace_async` passes to its closure, with `set_attribute`
+  and `record_error`. Both apply input hardening, the PII rules, secret
+  detection, the classification policy and the cardinality limits, and reach
+  the OpenTelemetry span when a tracer provider is live.
+- `NoopSpan::set_attribute` and `NoopSpan::record_error` now store what they
+  are given, after the same policies; `NoopSpan::attributes` and
+  `NoopSpan::error` read it back.
+- `inject_traceparent` and `outgoing_propagation_context`: W3C `traceparent`
+  and `tracestate` for the current span, for outgoing requests. The result
+  passes `extract_w3c_context` unchanged.
+
+### Fixed
+
+- Console log lines end with `trace_id` and `span_id` when a span is live, as
+  the json and pretty formats already did.
 
 ## [0.12.0] — 2026-12-26
 
@@ -232,7 +268,7 @@ they contained.
 - **Control stripping matches the other SDKs** — exactly the C0/C1 classes
   the others strip, applied before truncation rather than after.
 - **Credentialed OTLP endpoints are accepted** — the userinfo colon in
-  `https://user:pw@collector.example` was read as an empty-port separator
+  `https://user:pw@collector.example` was read as an empty-port separator <!-- pragma: allowlist secret -->
   and the endpoint refused.
 
 ### Added

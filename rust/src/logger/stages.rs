@@ -16,7 +16,7 @@ use std::sync::RwLock;
 pub(crate) const STAGE_CONSENT: &str = "consent";
 pub(crate) const STAGE_SAMPLING: &str = "sampling";
 pub(crate) const STAGE_BACKPRESSURE: &str = "backpressure";
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 pub(crate) const STAGE_BACKEND: &str = "backend";
 pub(crate) const STAGE_HEALTH: &str = "health";
 pub(crate) const STAGE_RELEASE: &str = "release";

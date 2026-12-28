@@ -194,7 +194,7 @@ fn handler_status_cases() {
         let method = case["method"].as_str().unwrap_or("GET");
         let response = metrics_handler(method, None);
         let mut expected = case["status"].as_u64().unwrap();
-        if expected == 200 && !cfg!(feature = "otel") {
+        if expected == 200 && !cfg!(feature = "otel-plain-http") {
             // Without the SDK there is no reader to serve, only the reason why.
             expected = 503;
         }
@@ -227,7 +227,7 @@ fn not_selecting_prometheus_gives_its_own_reason() {
     reset_telemetry_state();
 }
 
-#[cfg(not(feature = "otel"))]
+#[cfg(not(feature = "otel-plain-http"))]
 #[test]
 fn without_the_sdk_the_reason_says_so() {
     let _guard = acquire_test_state_lock();
@@ -260,7 +260,7 @@ fn asking_for_the_listener_without_the_feature_records_setup_error() {
     reset_telemetry_state();
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[test]
 fn histogram_boundaries_cases() {
     let _guard = acquire_test_state_lock();

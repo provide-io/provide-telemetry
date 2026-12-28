@@ -42,13 +42,14 @@ use stages::{
     close_refused, pipeline_stage, STAGE_BACKPRESSURE, STAGE_CONSENT, STAGE_HEALTH, STAGE_RELEASE,
     STAGE_SAMPLING,
 };
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 pub(crate) use stages::{pipeline_stage as report_pipeline_stage, STAGE_BACKEND};
 
 /// Normalise a caller-supplied level string to its canonical spelling.
 fn canonical_level(level: &str) -> &'static str {
     parse_level(level, LogSeverity::Info).name()
 }
+pub(crate) use processors::hardening_policy;
 use processors::process_event;
 
 #[inline(always)]

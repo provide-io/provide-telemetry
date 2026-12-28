@@ -40,7 +40,8 @@ pub mod schema;
 mod secret_patterns_generated;
 mod setup;
 pub mod slo;
-#[cfg(all(test, feature = "otel"))]
+pub mod span;
+#[cfg(all(test, feature = "otel-plain-http"))]
 mod test_certs;
 pub mod testing;
 pub mod tracer;
@@ -66,8 +67,8 @@ pub use consent::{
     should_allow, ConsentLevel,
 };
 pub use context::{
-    bind_context, bind_session_context, clear_context, clear_session_context, get_session_id,
-    unbind_context,
+    bind_context, bind_session_context, capture_context, clear_context, clear_session_context,
+    get_session_id, unbind_context, CapturedContext, ContextScope,
 };
 pub use errors::{
     provider_immutable_error, ConfigurationError, EventSchemaError, ProviderImmutableError,
@@ -104,8 +105,8 @@ pub use prometheus::{
 };
 pub use prometheus::{metrics_handler, render_prometheus, MetricsResponse};
 pub use propagation::{
-    bind_propagation_context, extract_w3c_context, inject_traceparent, parse_baggage,
-    PropagationContext,
+    bind_propagation_context, extract_w3c_context, inject_traceparent,
+    outgoing_propagation_context, parse_baggage, PropagationContext, TraceHeaders,
 };
 pub use receipts::{
     canonical_json, canonical_number, emit_receipt, enable_receipts,
@@ -136,6 +137,7 @@ pub use slo::{
     classify_error, get_error_count_for_tests, get_request_count_for_tests, record_red_metrics,
     record_use_metrics, reset_slo_for_tests, slo_initialized_for_tests,
 };
+pub use span::{trace_async, Span, TraceFuture};
 pub use tracer::{
     get_trace_context, get_tracer, set_trace_context, trace, trace_future, trace_with, tracer,
     NoopSpan, SpanKind, SpanOptions, Tracer,

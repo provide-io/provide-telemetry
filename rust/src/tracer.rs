@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::future::Future;
+use std::sync::Mutex;
 
 use crate::backpressure::{try_acquire, QueueTicket};
 use crate::consent::should_allow;
@@ -19,6 +20,7 @@ pub struct NoopSpan {
     trace_id: String,
     span_id: String,
     _guard: ContextGuard,
+    record: Mutex<crate::span::SpanRecord>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -40,8 +42,8 @@ pub struct SpanOptions {
 pub(crate) struct ActiveTrace {
     pub scope: Scope,
     // The owned queue permit releases automatically on completion or cancellation.
-    _ticket: Option<QueueTicket>,
-    #[cfg(feature = "otel")]
+    pub(crate) ticket: Option<QueueTicket>,
+    #[cfg(feature = "otel-plain-http")]
     pub owns_span: bool,
 }
 
@@ -70,6 +72,7 @@ impl Tracer {
             trace_id,
             span_id,
             _guard: replace_snapshot(bindings),
+            record: Mutex::default(),
         }
     }
 }
@@ -119,8 +122,8 @@ impl ActiveTrace {
     pub fn passthrough(bindings: Bindings) -> Self {
         Self {
             scope: Scope::new(bindings),
-            _ticket: None,
-            #[cfg(feature = "otel")]
+            ticket: None,
+            #[cfg(feature = "otel-plain-http")]
             owns_span: false,
         }
     }
@@ -128,9 +131,9 @@ impl ActiveTrace {
     pub fn start(name: &str, options: SpanOptions, mut bindings: Bindings) -> Self {
         // A host-adopted SDK is just as authoritative as an installed one.
         // Sampling a second time here would override ParentBased decisions.
-        #[cfg(feature = "otel")]
+        #[cfg(feature = "otel-plain-http")]
         let live = crate::otel::traces_provider_effective();
-        #[cfg(not(feature = "otel"))]
+        #[cfg(not(feature = "otel-plain-http"))]
         let live = false;
         if !should_allow("traces", None)
             || (!live && !should_sample(Signal::Traces, Some(name)).unwrap_or(true))
@@ -142,7 +145,7 @@ impl ActiveTrace {
         };
         increment_emitted(Signal::Traces, 1);
 
-        #[cfg(feature = "otel")]
+        #[cfg(feature = "otel-plain-http")]
         if live {
             use opentelemetry::trace::TraceContextExt;
             let cx = crate::otel::traces::start_span(name, options, &bindings);
@@ -155,23 +158,23 @@ impl ActiveTrace {
             scope.otel = cx;
             return Self {
                 scope,
-                _ticket: Some(ticket),
+                ticket: Some(ticket),
                 owns_span: true,
             };
         }
-        #[cfg(not(feature = "otel"))]
+        #[cfg(not(feature = "otel-plain-http"))]
         let _ = options;
         fallback_ids(&mut bindings);
         Self {
             scope: Scope::new(bindings),
-            _ticket: Some(ticket),
-            #[cfg(feature = "otel")]
+            ticket: Some(ticket),
+            #[cfg(feature = "otel-plain-http")]
             owns_span: false,
         }
     }
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 impl Drop for ActiveTrace {
     fn drop(&mut self) {
         use opentelemetry::trace::TraceContextExt;
@@ -211,9 +214,21 @@ impl NoopSpan {
         &self.span_id
     }
 
-    pub fn set_attribute(&self, _key: &str, _value: &str) {}
+    pub fn set_attribute(&self, key: &str, value: &str) {
+        crate::_lock::lock(&self.record).set_attribute(key, value);
+    }
 
-    pub fn record_error(&self, _error: &str) {}
+    pub fn record_error(&self, error: &str) {
+        crate::_lock::lock(&self.record).record_error(error);
+    }
+
+    pub fn attributes(&self) -> BTreeMap<String, String> {
+        crate::_lock::lock(&self.record).attributes()
+    }
+
+    pub fn error(&self) -> Option<String> {
+        crate::_lock::lock(&self.record).error()
+    }
 }
 
 #[cfg(test)]

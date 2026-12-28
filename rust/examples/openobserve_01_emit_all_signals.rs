@@ -3,11 +3,11 @@
 // SPDX-Comment: Part of provide-telemetry.
 //
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[path = "support/openobserve_shared.rs"]
 mod openobserve_shared;
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 fn main() {
     let result = (|| -> Result<(), String> {
         let base_url = openobserve_shared::require_env("OPENOBSERVE_URL")?;
@@ -34,7 +34,7 @@ fn main() {
     }
 }
 
-#[cfg(not(feature = "otel"))]
+#[cfg(not(feature = "otel-plain-http"))]
 fn main() {
     eprintln!("openobserve_01_emit_all_signals requires --features otel");
     std::process::exit(1);

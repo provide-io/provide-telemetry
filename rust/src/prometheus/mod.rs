@@ -47,12 +47,12 @@ pub(crate) enum Status {
     NotSetUp,
     ShutDown,
     MetricsDisabled,
-    #[cfg_attr(not(feature = "otel"), allow(dead_code))] // set when a provider is built
+    #[cfg_attr(not(feature = "otel-plain-http"), allow(dead_code))] // set when a provider is built
     HostProvider,
     NotSelected,
-    #[cfg_attr(feature = "otel", allow(dead_code))] // only set without the otel feature
+    #[cfg_attr(feature = "otel-plain-http", allow(dead_code))] // only set without the otel feature
     OtelMissing,
-    #[cfg_attr(not(feature = "otel"), allow(dead_code))] // set when a provider is built
+    #[cfg_attr(not(feature = "otel-plain-http"), allow(dead_code))] // set when a provider is built
     SetupFailed,
 }
 
@@ -104,13 +104,13 @@ pub(crate) fn set_status(status: Status) {
 }
 
 /// Record that `collector`, reading the installed provider, can serve.
-#[cfg_attr(not(feature = "otel"), allow(dead_code))]
+#[cfg_attr(not(feature = "otel-plain-http"), allow(dead_code))]
 pub(crate) fn mark_ready(collector: Collector, options: RenderOptions) {
     *crate::_lock::lock(state()) = State::Ready(collector, options);
 }
 
 /// Why the endpoint cannot serve when the crate is built without the SDK.
-#[cfg_attr(feature = "otel", allow(dead_code))] // only setup without the otel feature asks
+#[cfg_attr(feature = "otel-plain-http", allow(dead_code))] // only setup without the otel feature asks
 pub(crate) fn status_without_sdk(config: &crate::config::TelemetryConfig) -> Status {
     if !config.metrics.enabled {
         return Status::MetricsDisabled;
@@ -122,7 +122,7 @@ pub(crate) fn status_without_sdk(config: &crate::config::TelemetryConfig) -> Sta
 }
 
 /// The render options a config selects (scrape-time negotiation adds UTF-8).
-#[cfg_attr(not(feature = "otel"), allow(dead_code))]
+#[cfg_attr(not(feature = "otel-plain-http"), allow(dead_code))]
 pub(crate) fn options_for(config: &crate::config::TelemetryConfig) -> RenderOptions {
     let p = &config.metrics.prometheus;
     RenderOptions {

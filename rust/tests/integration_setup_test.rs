@@ -23,7 +23,7 @@ fn acquire_fresh_lock() -> MutexGuard<'static, ()> {
     guard
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 fn restore_var(key: &str, previous: Option<String>) {
     match previous {
         Some(value) => std::env::set_var(key, value),
@@ -31,7 +31,7 @@ fn restore_var(key: &str, previous: Option<String>) {
     }
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 fn reset_runtime() {
     use provide_telemetry::shutdown_telemetry;
 
@@ -39,7 +39,7 @@ fn reset_runtime() {
     provide_telemetry::otel::_reset_otel_for_tests();
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[test]
 fn integration_test_setup_registers_otel_providers() {
     use provide_telemetry::setup_telemetry;
@@ -61,7 +61,7 @@ fn integration_test_setup_registers_otel_providers() {
     std::env::remove_var("PROVIDE_TELEMETRY_SERVICE_NAME");
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[test]
 fn integration_test_reconfigure_rejects_provider_replacement_after_install() {
     use provide_telemetry::{get_runtime_config, reconfigure_telemetry, setup_telemetry};
@@ -87,7 +87,7 @@ fn integration_test_reconfigure_rejects_provider_replacement_after_install() {
     std::env::remove_var("PROVIDE_TELEMETRY_SERVICE_NAME");
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[test]
 fn integration_test_shutdown_then_setup_reinstalls_otel_providers() {
     use provide_telemetry::{otel::otel_installed_for_tests, setup_telemetry, shutdown_telemetry};
@@ -120,7 +120,7 @@ fn integration_test_shutdown_then_setup_reinstalls_otel_providers() {
     restore_var(endpoint_key, previous_endpoint);
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[test]
 fn integration_test_installed_meter_provider_exercises_gauge_add_otel_path() {
     use provide_telemetry::{gauge, setup_telemetry};
@@ -142,7 +142,7 @@ fn integration_test_installed_meter_provider_exercises_gauge_add_otel_path() {
     restore_var(endpoint_key, previous_endpoint);
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[test]
 fn integration_test_fail_open_setup_does_not_mark_otel_installed_without_providers() {
     use provide_telemetry::{otel::otel_installed_for_tests, setup_telemetry};

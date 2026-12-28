@@ -32,7 +32,12 @@ timeout_multiplier = 15.0
 # Stated plainly: no automated test exercises the interop. Its Go counterpart is
 # asserted against a real console screen buffer in the Go suite, which is the
 # one place in this repository that can allocate one.
-exclude_globs = ["src/logger/windows_console.rs"]
+#
+# src/otel/tls_plain.rs is the same case with a cargo feature in place of the
+# platform: it is compiled only without the `otel` feature, and the gate runs
+# with --all-features, where it does not exist. Its tests run in the
+# `--features otel-plain-http` CI job.
+exclude_globs = ["src/logger/windows_console.rs", "src/otel/tls_plain.rs"]
 
 # Equivalent mutations: excluded because the mutated code is
 # behaviourally identical to the original.

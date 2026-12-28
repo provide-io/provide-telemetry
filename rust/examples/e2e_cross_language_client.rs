@@ -3,25 +3,25 @@
 // SPDX-Comment: Part of provide-telemetry.
 //
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 use std::collections::HashMap;
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 use std::env;
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 use std::io::{Read, Write};
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 use std::net::TcpStream;
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 use opentelemetry::global;
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 use opentelemetry::trace::{Span, TraceContextExt, Tracer as _, TracerProvider as _};
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[path = "support/e2e_shared.rs"]
 mod e2e_shared;
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 fn main() {
     if let Err(message) = run() {
         eprintln!("[rust-e2e-client] fatal: {message}");
@@ -29,10 +29,10 @@ fn main() {
     }
 }
 
-#[cfg(not(feature = "otel"))]
+#[cfg(not(feature = "otel-plain-http"))]
 fn main() {}
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 fn run() -> Result<(), String> {
     let backend_url =
         env::var("E2E_BACKEND_URL").map_err(|_| "E2E_BACKEND_URL is required".to_string())?;
@@ -62,7 +62,7 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 fn send_get(backend_url: &str, path: &str, headers: HashMap<String, String>) -> Result<(), String> {
     let authority = backend_url
         .strip_prefix("http://")

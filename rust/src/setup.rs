@@ -75,7 +75,7 @@ pub fn setup_telemetry(config: Option<TelemetryConfig>) -> Result<TelemetryConfi
     // Without the SDK no meter provider records why the pull endpoint cannot
     // serve. A statement here rather than in the cfg'd setup_otel body, which
     // cargo-mutants (run with --all-features) would mutate but never compile.
-    #[cfg(not(feature = "otel"))]
+    #[cfg(not(feature = "otel-plain-http"))]
     crate::prometheus::set_status(crate::prometheus::status_without_sdk(&config));
     apply_policies(&config);
     crate::sampling::set_logs_follow_trace(follow_trace);
@@ -437,7 +437,7 @@ mod tests {
         std::env::remove_var("PROVIDE_TELEMETRY_STRICT_CONFIG");
     }
 
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     #[test]
     fn setup_test_invalid_otel_endpoint_surfaces_setup_error() {
         let _guard = acquire_test_state_lock();

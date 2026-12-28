@@ -175,7 +175,7 @@ fn concurrent_futures_restore_scope_on_every_poll_and_cancellation() {
     });
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 pub mod sdk {
     use super::*;
     use opentelemetry_sdk::trace::{SdkTracerProvider, SpanData, SpanExporter};
@@ -353,7 +353,10 @@ pub mod sdk {
     }
 }
 
-#[cfg(all(feature = "otel", any(feature = "tower", feature = "reqwest-client")))]
+#[cfg(all(
+    feature = "otel-plain-http",
+    any(feature = "tower", feature = "reqwest-client")
+))]
 pub mod http {
     use super::*;
     use opentelemetry::trace::Status;

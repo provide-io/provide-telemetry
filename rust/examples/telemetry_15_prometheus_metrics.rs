@@ -22,7 +22,7 @@
 //!
 //! Run with `cargo run --features otel --example telemetry_15_prometheus_metrics`.
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 fn run() -> Result<(), String> {
     use std::collections::{BTreeMap, HashMap};
 
@@ -124,7 +124,7 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 fn main() {
     if let Err(err) = run() {
         eprintln!("prometheus metrics example failed: {err}");
@@ -132,7 +132,7 @@ fn main() {
     }
 }
 
-#[cfg(not(feature = "otel"))]
+#[cfg(not(feature = "otel-plain-http"))]
 fn main() {
     // The pull reader is part of the otel feature; without it the handler
     // only answers 503 naming that reason, so there is nothing to show.

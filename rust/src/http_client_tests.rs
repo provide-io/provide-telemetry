@@ -93,7 +93,7 @@ fn preinstrumented_requests_pass_through_and_refused_spans_propagate() {
     });
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 mod sdk {
     use super::*;
     use crate::request_tests::{fixtures, http::*, sdk::Capture, TRACE};

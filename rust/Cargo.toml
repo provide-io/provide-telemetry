@@ -4,7 +4,7 @@
 #
 [package]
 name = "provide-telemetry"
-version = "0.12.0"
+version = "0.13.0"
 edition = "2021"
 rust-version = "1.89"
 description = "Cross-language telemetry helpers with privacy, resilience, and OTLP support."
@@ -24,7 +24,11 @@ default = []
 # HTTP instrumentation is independent of OTLP export.
 tower = ["dep:axum", "dep:http-body", "dep:tower"]
 reqwest-client = ["dep:reqwest"]
-otel = [
+# The OpenTelemetry SDK with OTLP over plain HTTP, and the Prometheus pull
+# reader. No TLS, so nothing in the tree needs a C compiler or an assembler: it
+# builds for a musl target with only the Rust toolchain. For a collector on the
+# same host or a private network.
+otel-plain-http = [
     "dep:opentelemetry",
     "dep:opentelemetry_sdk",
     "dep:opentelemetry-otlp",
@@ -33,6 +37,9 @@ otel = [
     "dep:tokio-stream",
     "dep:url",
 ]
+# `otel-plain-http` plus TLS to the collector (https endpoints, a private CA,
+# mutual TLS), through rustls with aws-lc-rs.
+otel = ["otel-plain-http", "reqwest/rustls"]
 # OTLP/gRPC transport. Additive on top of `otel` (which brings HTTP/protobuf).
 otel-grpc = ["otel", "opentelemetry-otlp/grpc-tonic", "opentelemetry-otlp/tls-aws-lc", "dep:http"]
 # The Tier 3 standalone Prometheus listener: a small HTTP(S) server on its own
@@ -65,7 +72,7 @@ percent-encoding = "2.3.1"
 prometheus-client = { version = "0.26", optional = true }
 rand = "0.10"
 rustls = { version = "0.23", optional = true, default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
-reqwest = { version = "0.13", optional = true, default-features = false, features = ["blocking", "json", "rustls"] }
+reqwest = { version = "0.13", optional = true, default-features = false, features = ["blocking", "json"] }
 regex = "1.11.1"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -99,6 +106,10 @@ tokio = { version = "1.44", features = ["macros"] }
 
 [[bench]]
 name = "hot_path"
+harness = false
+
+[[bench]]
+name = "async_service"
 harness = false
 
 [[example]]

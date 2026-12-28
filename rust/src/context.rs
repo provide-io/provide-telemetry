@@ -6,8 +6,10 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::task::{Context as TaskContext, Poll};
 
 use serde_json::Value;
 
@@ -66,7 +68,7 @@ tokio::task_local! {
 
 pub(crate) struct Scope {
     context: Scoped,
-    #[cfg(feature = "otel")]
+    #[cfg(feature = "otel-plain-http")]
     pub otel: opentelemetry::Context,
 }
 
@@ -74,19 +76,27 @@ impl Scope {
     pub fn new(bindings: Bindings) -> Self {
         Self {
             context: Arc::new(Mutex::new(bindings)),
-            #[cfg(feature = "otel")]
+            #[cfg(feature = "otel-plain-http")]
             otel: opentelemetry::Context::current(),
         }
     }
 
     pub fn enter<T>(&self, callback: impl FnOnce() -> T) -> T {
-        #[cfg(feature = "otel")]
+        #[cfg(feature = "otel-plain-http")]
         let _attached = self.otel.clone().attach();
         SCOPED_CONTEXT.sync_scope(self.context.clone(), callback)
     }
 
+    pub(crate) fn capture(&self) -> CapturedContext {
+        CapturedContext {
+            bindings: crate::_lock::lock(&self.context).clone(),
+            #[cfg(feature = "otel-plain-http")]
+            otel: self.otel.clone(),
+        }
+    }
+
     pub async fn run<F: Future>(&self, future: F) -> F::Output {
-        #[cfg(feature = "otel")]
+        #[cfg(feature = "otel-plain-http")]
         let future = {
             use opentelemetry::context::FutureExt;
             future.with_context(self.otel.clone())
@@ -218,6 +228,7 @@ pub(crate) fn set_trace_context_internal(
     let mut next = current_bindings();
     next.snapshot.trace_id = trace_id;
     next.snapshot.span_id = span_id;
+    next.local = false;
     replace_snapshot(next)
 }
 
@@ -432,3 +443,77 @@ mod tests {
         });
     }
 }
+
+/// A snapshot of the SDK and OpenTelemetry context that can cross task and thread boundaries.
+#[derive(Clone)]
+pub struct CapturedContext {
+    bindings: Bindings,
+    #[cfg(feature = "otel-plain-http")]
+    otel: opentelemetry::Context,
+}
+
+/// Capture the current request fields and trace for work spawned elsewhere.
+pub fn capture_context() -> CapturedContext {
+    CapturedContext {
+        bindings: current_bindings(),
+        #[cfg(feature = "otel-plain-http")]
+        otel: opentelemetry::Context::current(),
+    }
+}
+
+impl CapturedContext {
+    fn into_scope(self) -> Scope {
+        Scope {
+            context: Arc::new(Mutex::new(self.bindings)),
+            #[cfg(feature = "otel-plain-http")]
+            otel: self.otel,
+        }
+    }
+
+    /// Carry the captured context through each poll and through cancellation.
+    pub fn scope<F: Future>(self, future: F) -> ContextScope<F> {
+        self.scope_with(|| future)
+    }
+
+    pub(crate) fn scope_with<F: Future>(self, make: impl FnOnce() -> F) -> ContextScope<F> {
+        let scope = self.into_scope();
+        let future = Some(Box::pin(scope.enter(make)));
+        ContextScope { scope, future }
+    }
+
+    /// Run a closure in this context and restore the calling thread afterwards.
+    pub fn run<T>(self, callback: impl FnOnce() -> T) -> T {
+        self.into_scope().enter(callback)
+    }
+}
+
+/// Future created by [CapturedContext::scope].
+pub struct ContextScope<F> {
+    scope: Scope,
+    future: Option<Pin<Box<F>>>,
+}
+
+impl<F: Future> Future for ContextScope<F> {
+    type Output = F::Output;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<Self::Output> {
+        let this = &mut *self;
+        this.scope.enter(|| {
+            this.future
+                .as_mut()
+                .expect("future is present until drop")
+                .as_mut()
+                .poll(cx)
+        })
+    }
+}
+
+impl<F> Drop for ContextScope<F> {
+    fn drop(&mut self) {
+        self.scope.enter(|| self.future = None);
+    }
+}
+
+#[cfg(test)]
+#[path = "context_scope_tests.rs"]
+mod scope_tests;

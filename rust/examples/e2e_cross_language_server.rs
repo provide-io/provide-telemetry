@@ -3,25 +3,25 @@
 // SPDX-Comment: Part of provide-telemetry.
 //
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 use std::collections::HashMap;
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 use std::env;
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 use std::io::{Read, Write};
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 use std::net::TcpListener;
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 use opentelemetry::global;
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 use opentelemetry::trace::{Span, SpanKind, Tracer as _, TracerProvider as _};
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 #[path = "support/e2e_shared.rs"]
 mod e2e_shared;
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 fn main() {
     if let Err(message) = run() {
         eprintln!("[rust-e2e-server] fatal: {message}");
@@ -29,10 +29,10 @@ fn main() {
     }
 }
 
-#[cfg(not(feature = "otel"))]
+#[cfg(not(feature = "otel-plain-http"))]
 fn main() {}
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 fn run() -> Result<(), String> {
     let mut args = env::args().skip(1);
     let port = match (args.next().as_deref(), args.next()) {
@@ -82,7 +82,7 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 fn read_request(
     stream: &mut std::net::TcpStream,
 ) -> Result<(String, HashMap<String, String>), String> {
@@ -110,7 +110,7 @@ fn read_request(
     Ok((path, headers))
 }
 
-#[cfg(feature = "otel")]
+#[cfg(feature = "otel-plain-http")]
 fn respond(stream: &mut std::net::TcpStream, status: u16, body: &[u8]) -> Result<(), String> {
     let status_text = match status {
         200 => "OK",

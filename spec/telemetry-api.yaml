@@ -94,6 +94,14 @@ api:
     - name: set_trace_context
       kind: function
       required: true
+    - name: trace_async
+      kind: function
+      required: false
+      note: "Rust only: a span around a future, with a span handle for attributes and errors. Languages whose `trace` already wraps async functions need no separate name."
+    - name: capture_context
+      kind: function
+      required: false
+      note: "Rust only: a copy of the current context to enter in a spawned task or a blocking thread. Languages with task-inherited context (contextvars, AsyncLocalStorage, AsyncLocal, context.Context) need no equivalent."
 
   metrics:
     - name: get_meter
@@ -159,6 +167,10 @@ api:
       kind: function
       required: true
       note: "Writes the current trace context into an outbound headers mapping; see request_tracing.injection."
+    - name: outgoing_propagation_context
+      kind: function
+      required: false
+      note: "The same headers as a PropagationContext value, baggage included, for callers that decide per callee what to send. Rust only so far."
 
   sampling:
     - name: get_sampling_policy
@@ -917,7 +929,7 @@ console_rendering:
   rendering:
     python: omits on console and pretty
     go: shows, the handler stamping every format alike
-    rust: shows, the fields being injected into the rendered context
+    rust: shows, the fields being injected into the rendered context; trace_id and span_id follow them when a span is live
     typescript: shows, pino carrying them as base bindings
     csharp: shows, one envelope serving json and text
   note: >
@@ -1622,6 +1634,37 @@ required_behaviors:
       Per-request state must be isolated across concurrent tasks.
       Use language-idiomatic async context (contextvars, AsyncLocalStorage,
       context.Context, etc).
+
+span_context_rules:
+  description: >
+    Rust span context and async scope behavior. See request_tracing for the
+    shared HTTP and trace propagation rules.
+  fallback_ids: >
+    Without a live tracer provider a span still has ids. It keeps the bound
+    trace id when that is a W3C trace id (32 lowercase hex characters, not all
+    zero), so a remote parent bound from inbound headers and an enclosing span
+    stay one trace in the logs. Otherwise it gets a random trace id. Its span
+    id is always new and random. Both are W3C-valid, so they can be sent on.
+  parent: >
+    With a live provider, an explicitly bound W3C traceparent can parent the
+    first span. Nested spans use the active SDK span. Context captured before
+    spawning preserves both the binding and the active SDK context.
+  async_spans: >
+    A span around async work has its ids current at every poll of that work and
+    at no other time, on whichever thread polls. It ends once: on completion,
+    on cancellation, or on panic, which also records an error.
+  attributes: >
+    Span attributes and recorded errors go through input hardening, the PII
+    rules, secret detection and the classification policy like a log field,
+    then through the cardinality limits like a metric attribute, before they
+    are stored or handed to the SDK.
+  outgoing_headers: >
+    Uses the live span's trace ID, span ID, flags and validated tracestate
+    when present. Without it, valid bound IDs are used. A matching inbound
+    trace retains all its flags and tracestate. Other traces default to flags
+    01. Injection removes stale headers regardless of casing and leaves
+    baggage to the caller.
+  applicability: [rust]
 
 behavioral_parity:
   # Cross-language behavioral contracts validated by spec/behavioral_fixtures.yaml.
