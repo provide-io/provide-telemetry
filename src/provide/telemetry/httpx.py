@@ -7,36 +7,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
-from contextlib import contextmanager
-from copy import copy
+from contextlib import AbstractContextManager
 
 import httpx
 
-from provide.telemetry._http import Response, request_span
-from provide.telemetry.propagation import inject_traceparent
+from provide.telemetry._http import Response, client_request
 
 
-@contextmanager
-def _outgoing(request: httpx.Request) -> Generator[tuple[httpx.Request, Response]]:
-    if "traceparent" in request.headers:
-        yield request, Response()
-        return
-    url = request.url
-    clean = url.copy_with(username=None, password=None, query=None, fragment=None)
-    attrs = {
-        "url.full": str(clean),
-        "server.address": url.host,
-        "server.port": url.port if url.port is not None else (443 if url.scheme == "https" else 80),
-    }
-    with request_span(request.method, server=False, **attrs) as response:
-        # HTTPX's pickle protocol detaches the stream. Share it without
-        # buffering request bodies or changing how the caller closes them.
-        outgoing = copy(request)
-        outgoing.stream = request.stream
-        outgoing.headers = httpx.Headers(request.headers)
-        inject_traceparent(outgoing.headers)
-        yield outgoing, response
+def _outgoing(request: httpx.Request) -> AbstractContextManager[tuple[httpx.Request, Response]]:
+    return client_request(request, httpx.Headers)
 
 
 class TelemetryTransport(httpx.BaseTransport):

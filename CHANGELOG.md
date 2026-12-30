@@ -28,6 +28,12 @@ NuGet `Provide.Telemetry` — share a version number.
 - Python fallback injection preserves an unsampled parent. TypeScript can
   continue a remote trace in the published ESM build.
 
+## [0.13.1] — Python
+
+- The optional `httpx2` extra adds `provide.telemetry.httpx2`, with the same
+  `TelemetryTransport` and `AsyncTelemetryTransport` as `provide.telemetry.httpx`,
+  for HTTPX2 clients. See [HTTP request tracing](docs/guide/request-tracing.md).
+
 ## [0.13.0] — Rust
 
 - The Rust request-tracing release includes Axum and reqwest adapters, span
