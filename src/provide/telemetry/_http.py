@@ -93,10 +93,12 @@ def client_request(request: Any, headers: Callable[[Any], Any]) -> Generator[tup
         "server.port": url.port if url.port is not None else (443 if url.scheme == "https" else 80),
     }
     with request_span(request.method, server=False, **attrs) as response:
-        # The client's pickle protocol detaches the stream. Share it without
+        # The client's pickle protocol detaches the stream and drops the
+        # extensions, which hold the caller's timeout. Share the stream without
         # buffering request bodies or changing how the caller closes them.
         outgoing = copy(request)
         outgoing.stream = request.stream
+        outgoing.extensions = request.extensions
         outgoing.headers = headers(request.headers)
         inject_traceparent(outgoing.headers)
         yield outgoing, response

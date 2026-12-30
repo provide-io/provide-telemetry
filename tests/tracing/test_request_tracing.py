@@ -313,6 +313,18 @@ def test_client_error(recorder: Any, web: Any) -> None:
     }
 
 
+def test_client_keeps_the_request_extensions(recorder: Any, web: Any) -> None:
+    """The traced copy still carries the caller's timeout and other extensions."""
+    inner = Mock(spec=web.lib.BaseTransport)
+    inner.handle_request.return_value.status_code = 200
+    extensions = {"timeout": {"read": 0.3}, "sni_hostname": "example.org"}
+    request = web.lib.Request("GET", "https://example.org", extensions=extensions)
+    web.sync(inner).handle_request(request)
+    sent = inner.handle_request.call_args.args[0]
+    assert sent is not request
+    assert sent.extensions == extensions
+
+
 def test_kinds_links(recorder: Any) -> None:
     for context, kind in [(server_span, 1), (client_span, 2)]:
         with context("operation", kind="attribute") as sp:
