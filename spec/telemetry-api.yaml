@@ -1558,9 +1558,9 @@ request_tracing:
   entry_points:
     python:
       server: "provide.telemetry.asgi.TelemetryMiddleware"
-      client: "provide.telemetry.httpx.TelemetryTransport and AsyncTelemetryTransport"
+      client: "provide.telemetry.httpx2.TelemetryTransport and AsyncTelemetryTransport; the same two in provide.telemetry.httpx"
       span_kind: "server_span(name, **attrs) and client_span(name, **attrs), context managers like span()"
-      package: "extra: httpx"
+      package: "extra: httpx2, or httpx for HTTPX clients"
     typescript:
       server: "telemetryMiddleware(options) from @provide-io/telemetry/express"
       client: "createTracedFetch(options)"

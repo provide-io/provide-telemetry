@@ -48,6 +48,7 @@ Issues = "https://github.com/provide-io/provide-telemetry/issues"
 
 [project.optional-dependencies]
 httpx = ["httpx>=0.27,<1"]
+httpx2 = ["httpx2>=2.18,<3"]
 otel = [
   "opentelemetry-api>=1.46.0",
   "opentelemetry-sdk>=1.46.0",
@@ -67,7 +68,7 @@ prometheus = [
   "PyYAML>=6.0",
 ]
 all = [
-  "provide-telemetry[otel,fastapi,prometheus,httpx]>=0.4.3",
+  "provide-telemetry[otel,fastapi,prometheus,httpx,httpx2]>=0.4.3",
 ]
 
 [tool.setuptools.dynamic]
@@ -92,6 +93,7 @@ where = ["src"]
 [dependency-groups]
 dev = [
   "httpx>=0.27,<1",
+  "httpx2>=2.18,<3",
   "bandit>=1.8.6",
   "bcrypt>=4.0.0",
   "build>=1.2.2",

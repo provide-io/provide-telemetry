@@ -8,13 +8,15 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from copy import copy
 from dataclasses import dataclass
 from typing import Any, cast
 
 from provide.telemetry import _otel
 from provide.telemetry.metrics.api import histogram
+from provide.telemetry.propagation import inject_traceparent
 from provide.telemetry.tracing.span import _kind_span, set_attrs
 
 _BOUNDARIES = (0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10)
@@ -71,3 +73,32 @@ def request_span(method: str, *, server: bool, **attrs: Any) -> Generator[Respon
             attrs.pop("url.path" if server else "url.full", None)
             instrument = histogram(f"http.{kind.lower()}.request.duration", unit="s", boundaries=_BOUNDARIES)
             instrument.record(duration, cast(dict[str, str], attrs))
+
+
+@contextmanager
+def client_request(request: Any, headers: Callable[[Any], Any]) -> Generator[tuple[Any, Response]]:
+    """Trace one outgoing request of an HTTPX-shaped client, and give the request to send.
+
+    ``headers`` makes the client library's own header collection from the request's.
+    A request that carries a traceparent already is sent as it is, in no span.
+    """
+    if "traceparent" in request.headers:
+        yield request, Response()
+        return
+    url = request.url
+    clean = url.copy_with(username=None, password=None, query=None, fragment=None)
+    attrs = {
+        "url.full": str(clean),
+        "server.address": url.host,
+        "server.port": url.port if url.port is not None else (443 if url.scheme == "https" else 80),
+    }
+    with request_span(request.method, server=False, **attrs) as response:
+        # The client's pickle protocol detaches the stream and drops the
+        # extensions, which hold the caller's timeout. Share the stream without
+        # buffering request bodies or changing how the caller closes them.
+        outgoing = copy(request)
+        outgoing.stream = request.stream
+        outgoing.extensions = request.extensions
+        outgoing.headers = headers(request.headers)
+        inject_traceparent(outgoing.headers)
+        yield outgoing, response

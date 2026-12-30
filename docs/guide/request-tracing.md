@@ -12,7 +12,7 @@ Each integration is optional.
 
 | SDK | Server | Client | Ignore outside trace context |
 | --- | --- | --- | --- |
-| Python | `provide.telemetry.asgi.TelemetryMiddleware` | `provide.telemetry.httpx.TelemetryTransport` or `AsyncTelemetryTransport` with the `httpx` extra | `trust_incoming_trace=False` |
+| Python | `provide.telemetry.asgi.TelemetryMiddleware` | `provide.telemetry.httpx2.TelemetryTransport` or `AsyncTelemetryTransport` with the `httpx2` extra; the same two in `provide.telemetry.httpx` with the `httpx` extra | `trust_incoming_trace=False` |
 | TypeScript | `telemetryMiddleware()` from `@provide-io/telemetry/express` | `createTracedFetch()` from `@provide-io/telemetry` | `{ trustIncomingTrace: false }` |
 | Go | `telemetry.HTTPMiddleware(mux)` | `telemetry.NewHTTPTransport(nil)` for the default transport, or pass your own | `telemetry.WithTrustIncomingTrace(false)` |
 | Rust | `http_server::TelemetryLayer::default()` on an Axum router with feature `tower` | `http_client::send(&client, request).await` with feature `reqwest-client` | `TelemetryLayer { trust_incoming_trace: false }` |
@@ -20,17 +20,17 @@ Each integration is optional.
 
 ## Python example
 
-Install `provide-telemetry[otel,httpx,fastapi]`. The ASGI middleware binds
+Install `provide-telemetry[otel,httpx2,fastapi]`. The ASGI middleware binds
 the incoming trace before the handler runs. The transport automatically
 injects the outgoing client span.
 
 ```python
-import httpx
+import httpx2
 from fastapi import FastAPI
 
 from provide.telemetry import setup_telemetry
 from provide.telemetry.asgi import TelemetryMiddleware
-from provide.telemetry.httpx import AsyncTelemetryTransport
+from provide.telemetry.httpx2 import AsyncTelemetryTransport
 
 setup_telemetry()
 # Let the middleware own server tracing and metrics.
@@ -40,11 +40,14 @@ app.add_middleware(TelemetryMiddleware, trust_incoming_trace=False)
 
 @app.get("/users/{user_id}")
 async def profile(user_id: int) -> dict:
-    async with httpx.AsyncClient(transport=AsyncTelemetryTransport()) as client:
+    async with httpx2.AsyncClient(transport=AsyncTelemetryTransport()) as client:
         result = await client.get(f"https://profiles.example/users/{user_id}")
         result.raise_for_status()
         return result.json()
 ```
+
+For an HTTPX client, install the `httpx` extra and import the same two
+transports from `provide.telemetry.httpx`.
 
 In a FastAPI application that already emits native HTTP spans, the framework
 can choose a parent and record the query before middleware runs. The example

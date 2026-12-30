@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, Mock
 from urllib.parse import urlsplit
 
 import httpx
+import httpx2
 import pytest
 import yaml
 
@@ -30,9 +31,10 @@ from provide.telemetry import (
     server_span,
     set_trace_context,
 )
+from provide.telemetry import httpx as for_httpx
+from provide.telemetry import httpx2 as for_httpx2
 from provide.telemetry.asgi import middleware
 from provide.telemetry.asgi.middleware import TelemetryMiddleware, _route_template
-from provide.telemetry.httpx import AsyncTelemetryTransport, TelemetryTransport
 from provide.telemetry.logger.context import bind_context, clear_context, get_context
 from provide.telemetry.sampling import (
     SamplingPolicy,
@@ -57,6 +59,13 @@ def clean() -> Iterator[None]:
     clear_context()
     set_trace_context(None, None)
     reset_sampling_for_tests()
+
+
+@pytest.fixture(params=[(httpx, for_httpx), (httpx2, for_httpx2)], ids=["httpx", "httpx2"])
+def web(request: pytest.FixtureRequest) -> Any:
+    """A client library and the transports that trace it."""
+    lib, transports = request.param
+    return SimpleNamespace(lib=lib, sync=transports.TelemetryTransport, asynchronous=transports.AsyncTelemetryTransport)
 
 
 @pytest.fixture
@@ -169,31 +178,31 @@ def test_starlette_route() -> None:
 
 
 @pytest.mark.parametrize("case", CASES["client"], ids=lambda x: x["id"])
-def test_client(case: dict[str, Any], recorder: Any) -> None:
-    request = httpx.Request(case["method"], case["url"], content=iter([b"secret"]))
-    response = httpx.Response(case["status"])
+def test_client(case: dict[str, Any], recorder: Any, web: Any) -> None:
+    request = web.lib.Request(case["method"], case["url"], content=iter([b"secret"]))
+    response = web.lib.Response(case["status"])
 
-    def handle(out: httpx.Request) -> httpx.Response:
+    def handle(out: web.lib.Request) -> web.lib.Response:
         assert out.headers["traceparent"] == PARENT
         assert out.url == request.url
         assert out.content == b"secret"
         return response
 
     set_trace_context(*PARENT.split("-")[1:3])
-    with TelemetryTransport(httpx.MockTransport(handle)) as transport:
+    with web.sync(web.lib.MockTransport(handle)) as transport:
         assert transport.handle_request(request) is response
     assert "traceparent" not in request.headers
     check_case(recorder, case, "client")
 
 
-async def test_async_client(recorder: Any) -> None:
+async def test_async_client(recorder: Any, web: Any) -> None:
     case = CASES["client"][1]
-    request = httpx.Request(case["method"], case["url"])
-    response = httpx.Response(case["status"])
-    transport = AsyncMock(spec=httpx.AsyncBaseTransport)
+    request = web.lib.Request(case["method"], case["url"])
+    response = web.lib.Response(case["status"])
+    transport = AsyncMock(spec=web.lib.AsyncBaseTransport)
     transport.handle_async_request.return_value = response
     set_trace_context(*PARENT.split("-")[1:3])
-    async with AsyncTelemetryTransport(transport) as client:
+    async with web.asynchronous(transport) as client:
         assert await client.handle_async_request(request) is response
     sent = transport.handle_async_request.await_args.args[0]
     assert sent.url == request.url
@@ -203,22 +212,22 @@ async def test_async_client(recorder: Any) -> None:
     check_case(recorder, case, "client")
 
 
-async def test_transport_defaults_and_close() -> None:
-    transport = TelemetryTransport()
-    assert isinstance(transport.transport, httpx.HTTPTransport)
+async def test_transport_defaults_and_close(web: Any) -> None:
+    transport = web.sync()
+    assert isinstance(transport.transport, web.lib.HTTPTransport)
     transport.close()
-    client = AsyncTelemetryTransport()
-    assert isinstance(client.transport, httpx.AsyncHTTPTransport)
+    client = web.asynchronous()
+    assert isinstance(client.transport, web.lib.AsyncHTTPTransport)
     await client.aclose()
-    inner = Mock(spec=httpx.BaseTransport)
-    TelemetryTransport(inner).close()
+    inner = Mock(spec=web.lib.BaseTransport)
+    web.sync(inner).close()
     inner.close.assert_called_once_with()
 
 
-async def test_duplicates(recorder: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    request = httpx.Request("GET", "https://example.com", headers={"TraceParent": "existing"})
-    inner = Mock(spec=httpx.BaseTransport)
-    TelemetryTransport(inner).handle_request(request)
+async def test_duplicates(recorder: Any, monkeypatch: pytest.MonkeyPatch, web: Any) -> None:
+    request = web.lib.Request("GET", "https://example.com", headers={"TraceParent": "existing"})
+    inner = Mock(spec=web.lib.BaseTransport)
+    web.sync(inner).handle_request(request)
     inner.handle_request.assert_called_once_with(request)
     recorder.ctx.is_valid = True
     receive = AsyncMock()
@@ -288,12 +297,12 @@ async def test_untrusted_and_error(
     }
 
 
-def test_client_error(recorder: Any) -> None:
+def test_client_error(recorder: Any, web: Any) -> None:
     error = ValueError("https://u:p@test/?sensitive")
-    inner = Mock(spec=httpx.BaseTransport)
+    inner = Mock(spec=web.lib.BaseTransport)
     inner.handle_request.side_effect = error
     with pytest.raises(ValueError) as caught:
-        TelemetryTransport(inner).handle_request(httpx.Request("GET", "https://example.org"))
+        web.sync(inner).handle_request(web.lib.Request("GET", "https://example.org"))
     assert caught.value is error
     recorder.span.add_event.assert_called_once_with("exception", {"exception.type": "ValueError"})
     assert recorder.histogram.return_value.record.call_args.args[1] == {
@@ -302,6 +311,18 @@ def test_client_error(recorder: Any) -> None:
         "server.address": "example.org",
         "server.port": 443,
     }
+
+
+def test_client_keeps_the_request_extensions(recorder: Any, web: Any) -> None:
+    """The traced copy still carries the caller's timeout and other extensions."""
+    inner = Mock(spec=web.lib.BaseTransport)
+    inner.handle_request.return_value.status_code = 200
+    extensions = {"timeout": {"read": 0.3}, "sni_hostname": "example.org"}
+    request = web.lib.Request("GET", "https://example.org", extensions=extensions)
+    web.sync(inner).handle_request(request)
+    sent = inner.handle_request.call_args.args[0]
+    assert sent is not request
+    assert sent.extensions == extensions
 
 
 def test_kinds_links(recorder: Any) -> None:
